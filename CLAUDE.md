@@ -11,7 +11,7 @@ Beyond explaining, Patchy can **do things** (actions):
   buses, hotels, Swiggy, Zomato. You do the final checkout.
 
 **Bring your own subscription:** Patchy uses the AI CLIs already logged in on your machine (Claude Code, Codex,
-Grok, Ollama), so there are no API keys to paste. An Anthropic API key is an optional fallback.
+Grok), so there are no API keys to paste.
 
 Every turn, log line and action is recorded and shown in tabs in the Patchy desktop window.
 
@@ -37,20 +37,27 @@ Every feature must work on Linux (X11) before Windows/macOS work starts; keep pl
 electron.vite.config.ts
 src/main/
   index.ts              app start, tray, windows, global hotkey, IPC wiring
-  windows.ts            creates the dashboard window and the buddy overlay window
-  cursor.ts             polls the global cursor position and sends it to the overlay
-  capture.ts            screenshot handling (frames come from the overlay renderer), saves temp PNG/JPEG
+  windows.ts            dashboard window + shared helpers (secure webPreferences, page loading, console -> Logs)
+  buddy.ts              buddy overlay window, cursor polling (~60fps), buddy state/mode, show/hide
+  ask-popup.ts          "Ask about my screen" box (Ctrl+Shift+Space / tray)
+  hotkey.ts             global shortcuts
+  capture.ts            screenshot via desktopCapturer (buddy hidden during capture), JPEG + thumbnail
   events.ts             event log: in-memory list + events.jsonl in userData, broadcasts to the dashboard
   turn.ts               one Patchy turn: question + screenshot -> provider -> parsed reply -> speak/draw/actions
   reply-schema.ts       JSON schema + TypeScript types for the provider reply
+  ipc.ts                all ipcMain handlers
+  settings.ts           settings.json in userData (active provider, ...)
   providers/
     types.ts            Provider interface
-    detect.ts           finds installed CLIs and whether they're logged in (never reads token contents)
+    registry.ts         all providers, cached parallel detection
+    find-binary.ts      finds CLIs on PATH and common install folders (nvm, ~/.local/bin, %APPDATA%\npm)
+    run-cli.ts          spawn helper: stdin prompt, timeout, scratch cwd, Windows .cmd handling
     claude-cli.ts       `claude -p` (Claude Code subscription)
     codex-cli.ts        `codex exec` (ChatGPT subscription)
-    grok-cli.ts         `grok` (text only for v1)
-    ollama.ts           Ollama HTTP API on 127.0.0.1:11434 (local models, vision models get the screenshot)
-    anthropic-api.ts    optional fallback with ANTHROPIC_API_KEY via @anthropic-ai/sdk
+    grok-cli.ts         `grok` (text only: the CLI has no image input)
+  platform/
+    session.ts          X11 / Wayland / Windows / macOS detection
+    terminal.ts         opens the user's terminal running a command (install / login)
   actions/
     open-tabs.ts        shell.openExternal for each URL
     site-urls.ts        registry of supported sites; builds pre-filled search URLs (travel, food, ...)
@@ -65,7 +72,8 @@ src/main/
 src/preload/index.ts    contextBridge: typed `window.patchy` API
 src/renderer/
   dashboard.html + src/dashboard/   the main window (tabs)
-  overlay.html + src/overlay/       transparent full-screen buddy + drawing canvas + screen capture stream
+  overlay.html + src/overlay/       transparent full-screen buddy (+ drawing canvas in step 5)
+  popup.html + src/popup/           the "Ask about my screen" box
 ```
 
 ## The two windows
@@ -88,7 +96,7 @@ A normal window with a left tab bar. Tabs:
   for an Approve / Reject click (also shown as a small prompt near the buddy).
 - **Logs:** live stream of every event (provider spawned, stdout/stderr summary, timings, errors), filter by level.
 - **Providers:** detected CLIs with installed / logged-in status, pick the active one, "Test" button.
-- **Settings:** hotkey, voice provider + keys (Wispr, ElevenLabs), buddy size/color, optional Anthropic API key.
+- **Settings:** hotkey, voice provider + keys (Wispr, ElevenLabs), buddy size/color.
 - **Plan:** Free vs Pro, "Upgrade" button (opens Dodo checkout in the browser), license key box, current status.
 
 Closing the dashboard hides it; Patchy keeps running in the tray. Quit from the tray menu.
@@ -112,38 +120,30 @@ Never log secrets or full screenshots (store screenshot paths, show thumbnails).
 ## Providers (bring your own subscription)
 
 Same rule as fleet-host `chat_cli.rs`: **Patchy runs the official, unmodified CLI that the user already logged
-into. Patchy never reads, copies or sends the CLI's token files.** Detection only checks that the binary exists
-and a credentials file exists (e.g. `~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.grok/auth.json`).
+into. Patchy never reads, copies or sends the CLI's token files.** Detection uses each CLI's own status command
+(`claude auth status --json`, `codex login status`); Grok has none, so only the existence of `~/.grok/auth.json` is
+checked (never opened). Ollama is out of scope.
 
-```ts
-interface Provider {
-  id: "claude-cli" | "codex-cli" | "grok-cli" | "ollama" | "anthropic-api";
-  name: string;
-  supportsImages: boolean;
-  detect(): Promise<{ installed: boolean; loggedIn: boolean; note?: string }>;
-  ask(request: { system: string; prompt: string; screenshotPath?: string; signal: AbortSignal }): Promise<string>;
-}
-```
+- **claude-cli** (tested, ~4-8s): `claude -p --input-format stream-json --output-format stream-json --verbose
+  --json-schema <schema> --system-prompt <prompt> --tools "" --no-session-persistence --permission-mode dontAsk`.
+  One user message on stdin with an image block (base64) + text. The `result` line has `structured_output`.
+- **codex-cli:** `codex exec --skip-git-repo-check -s read-only -C <tmp> -i <screenshot> --output-schema <file>
+  --output-last-message <file> -`, prompt on stdin (system prompt prepended: no flag for it). The schema must be
+  strict-compatible: every property required, `additionalProperties: false`.
+- **grok-cli:** fleet `grok_argv` flags: `--prompt-file <file> --output-format plain --permission-mode dontAsk
+  --max-turns 1`. Reply JSON is parsed from the text; plain text falls back to `say`.
+- Install / login buttons open the user's terminal (`platform/terminal.ts`) running the official command:
+  `curl -fsSL https://claude.ai/install.sh | bash` / `claude auth login`, `npm install -g @openai/codex` /
+  `codex login`, `curl -fsSL https://x.ai/cli/install.sh | bash` / `grok login` (PowerShell variants on Windows).
 
-- **claude-cli:** `claude -p --output-format json --json-schema <schema> --no-session-persistence
-  --permission-mode dontAsk`, prompt on stdin. Screenshot: try `--input-format stream-json` with an image content
-  block first; if that doesn't work, save the PNG to a temp dir and allow only the `Read` tool for it.
-  Allow `WebSearch` for travel questions.
-- **codex-cli:** `codex exec --skip-git-repo-check -s read-only -i <screenshot> --output-schema <schema file>
-  --output-last-message <file>`, prompt on stdin.
-- **grok-cli:** see fleet `chat_cli.rs` `grok_argv` (prompt from a temp file). Text only in v1.
-- **ollama:** POST `/api/chat` with `images: [base64]` for vision models.
-- **anthropic-api:** `@anthropic-ai/sdk`, model `claude-opus-5-5` (or `claude-sonnet-5-5` for speed), image block +
-  structured output. No temperature / budget_tokens / prefill / forced tool_choice (all 400 on current models).
-
-Cross-platform spawning: on Windows, npm-installed CLIs are `.cmd` shims, so resolve the binary with `where` (or spawn
-with `shell: true` and careful quoting). Always pass the prompt on stdin, not argv (Windows argv limit ~8k).
-Every spawn has a timeout (default 120s) and is cancellable from the dashboard.
+Cross-platform spawning: Windows npm CLIs are `.cmd` shims, spawned with `shell: true`. Prompts go on stdin or in a
+file, never argv (Windows argv limit ~8k). Every spawn has a timeout (120s). The CLI's own folder is prepended to
+PATH so Node-based CLIs find `node` when Patchy is launched from the app menu.
 
 Each CLI start adds a few seconds of latency. Show the `thinking` state immediately so it feels responsive.
 
 Note: this runs the user's own subscription on their own machine for personal use. If Patchy is ever distributed
-as a product, check each provider's terms for third-party use; the API-key provider is the safe default.
+as a product, check each provider's terms for third-party use.
 
 ## Reply format (all providers return this JSON)
 
@@ -258,9 +258,19 @@ format above and nothing else.
   the cursor (drawing still works). Show a one-time tip in the dashboard: "Log into Ubuntu on Xorg for the full buddy."
 - Tray icon: GNOME needs the AppIndicator extension (on by default in Ubuntu). Dashboard must also be reachable from
   the app launcher entry, in case the tray is hidden.
-- Screenshots: call `getDisplayMedia` once in the overlay (main sets `session.setDisplayMediaRequestHandler` with
-  `desktopCapturer`), keep the stream alive in a hidden video element, draw the current frame to a canvas when needed.
-  Hide the buddy and drawings for that frame so they don't appear in the screenshot.
+- Screenshots (built): `desktopCapturer.getSources({ types: ['screen'], thumbnailSize })` in main, longest edge
+  1600px, buddy hidden for the capture. Instant on X11/Windows. On Wayland the system screen-share picker may appear
+  on each capture; if that's too annoying, switch to one long-lived `getDisplayMedia` stream in the overlay and grab
+  frames from it.
+- The Wayland -> XWayland switch must be the **command-line flag** `--ozone-platform=x11` (in the `dev`/`preview`
+  scripts; packaged builds relaunch themselves with it). `app.commandLine.appendSwitch('ozone-platform', ...)` is
+  too late: only child processes get it and the windows stay native Wayland (check with
+  `DISPLAY=:1 xwininfo -root -tree | grep Patchy`; no output = native Wayland).
+- Under XWayland, mutter ignores always-on-top for the unfocusable overlay, so on Linux the overlay is
+  `type: 'dock'` (dock layer is always above normal windows). Verify with `xprop -id <id> _NET_WM_WINDOW_TYPE`.
+- XWayland is paired with `enable-features=WebRTCPipeWireCapturer`:
+  without it, capture uses X11 and only sees other XWayland apps (e.g. VS Code), every native Wayland window is
+  blank and no picker appears. With it, GNOME's share picker appears and the full screen is captured (verified).
 - Global hotkey uses `globalShortcut` (toggle: press to start listening, press again to send). Keep the tray menu
   and dashboard "Ask" box as fallbacks.
 
@@ -284,7 +294,7 @@ format above and nothing else.
 5. Drawing lessons synced to speech. Test on a trading chart and a paused YouTube video.
 6. Actions: approval flow in the Actions tab, site registry + `open_tabs` (trips and food), itinerary view.
 7. Payments: Plan tab, Dodo checkout link, license activation, free/Pro limits (test mode).
-8. More providers (codex-cli, ollama, anthropic-api), Wayland docked mode, Linux AppImage + .deb.
+8. Wayland docked mode polish, Linux AppImage + .deb.
 9. Windows: test every feature, fix paths/DPI/.cmd spawning, NSIS installer.
 10. macOS: permissions flow, menu bar icon, .dmg.
 11. README with demo GIF + Clicky credit.
@@ -308,6 +318,8 @@ npm run build       # production bundle in out/
 - If it fails with `Cannot read properties of undefined (reading 'on')` on `electron.app`, the shell has
   `ELECTRON_RUN_AS_NODE=1` (set inside VS Code extension processes). Run `env -u ELECTRON_RUN_AS_NODE npm run dev`.
 - Events are stored in `~/.config/Patchy/events.jsonl` on Linux.
+- Patchy allows one running copy per data folder. To run a second dev copy beside your everyday one, give it its own
+  folder: `PATCHY_USER_DATA_DIR=/tmp/patchy-dev npm run dev`.
 
 ## Code style
 
