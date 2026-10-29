@@ -9,8 +9,10 @@ import {
   SettingsIcon
 } from './icons'
 import { ComingSoonTab } from './tabs/ComingSoonTab'
+import { ConversationsTab } from './tabs/ConversationsTab'
 import { HomeTab } from './tabs/HomeTab'
 import { LogsTab } from './tabs/LogsTab'
+import { ProvidersTab } from './tabs/ProvidersTab'
 import { useEvents } from './useEvents'
 
 type TabId = 'home' | 'conversations' | 'actions' | 'logs' | 'providers' | 'plan' | 'settings'
@@ -36,11 +38,11 @@ export function App(): ReactElement {
   function renderActiveTab(): ReactElement {
     switch (activeTabId) {
       case 'home':
-        return <HomeTab events={events} />
+        return <HomeTab events={events} onOpenProviders={() => setActiveTabId('providers')} />
       case 'logs':
         return <LogsTab events={events} />
       case 'conversations':
-        return <ComingSoonTab buildStep={2} description="Every question you ask, what Patchy saw on screen, and its reply." />
+        return <ConversationsTab events={events} />
       case 'actions':
         return (
           <ComingSoonTab
@@ -49,9 +51,7 @@ export function App(): ReactElement {
           />
         )
       case 'providers':
-        return (
-          <ComingSoonTab buildStep={2} description="Use the AI you already pay for: Claude Code, Codex, Grok or Ollama." />
-        )
+        return <ProvidersTab />
       case 'plan':
         return <ComingSoonTab buildStep={7} description="Free vs Pro, upgrade with Dodo Payments, and your license key." />
       case 'settings':
