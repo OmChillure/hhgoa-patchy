@@ -67,8 +67,9 @@ export function Overlay(): ReactElement {
     const step = (): void => {
       const { mode, drawing } = latestUpdate.current
       const focus = drawing?.focus
+      const offset = drawing?.offset ?? { x: 0, y: 0 }
       const target = focus
-        ? { x: focus.x - ARROW_TIP_X, y: focus.y - ARROW_TIP_Y }
+        ? { x: focus.x + offset.x - ARROW_TIP_X, y: focus.y + offset.y - ARROW_TIP_Y }
         : mode === 'docked'
           ? { x: window.innerWidth - DOCKED_MARGIN, y: window.innerHeight - DOCKED_MARGIN }
           : cursorTarget.current

@@ -1,6 +1,6 @@
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import type { BuddyMode, BuddyState, BuddyUpdate } from '../shared/buddy'
-import type { OverlayDrawing } from '../shared/drawing'
+import type { OverlayDrawing, OverlayPoint } from '../shared/drawing'
 import { IPC_CHANNELS } from '../shared/patchy-api'
 import { logInfo } from './events'
 import { detectDisplaySessionType } from './platform/session'
@@ -184,6 +184,13 @@ export function clearDrawing(): void {
   lessonDisplayBounds = null
   if (!currentUpdate.drawing) return
   currentUpdate = { ...currentUpdate, drawing: undefined }
+  broadcastUpdate()
+}
+
+/** Moves the current drawing (shapes and pointing spot) to follow scrolled content. */
+export function setDrawingOffset(offset: OverlayPoint): void {
+  if (!currentUpdate.drawing) return
+  currentUpdate = { ...currentUpdate, drawing: { ...currentUpdate.drawing, offset } }
   broadcastUpdate()
 }
 

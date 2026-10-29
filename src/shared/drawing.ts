@@ -21,4 +21,6 @@ export type OverlayDrawing = {
   shapes: OverlayShape[]
   /** Where the buddy points during this step; it goes back to the cursor when absent. */
   focus?: OverlayPoint
+  /** How far the content under the drawing has scrolled since it was drawn; shapes and focus move with it. */
+  offset?: OverlayPoint
 }

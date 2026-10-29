@@ -140,7 +140,14 @@ export function DrawingLayer({ drawing }: { drawing?: OverlayDrawing }): ReactEl
   if (!drawing || drawing.shapes.length === 0) return null
 
   return (
-    <div className="pointer-events-none fixed inset-0">
+    <div
+      className="pointer-events-none fixed inset-0"
+      // Follows scrolled content; the short glide hides that the offset only updates a few times a second.
+      style={{
+        transform: `translate(${drawing.offset?.x ?? 0}px, ${drawing.offset?.y ?? 0}px)`,
+        transition: 'transform 180ms linear'
+      }}
+    >
       <svg className="absolute inset-0 size-full">
         <defs>
           {(Object.keys(STROKE_COLORS) as ShapeColor[]).map((color) => (

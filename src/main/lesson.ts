@@ -1,7 +1,16 @@
-import { globalShortcut } from 'electron'
+import { globalShortcut, screen, type Rectangle } from 'electron'
 import type { OverlayPoint, OverlayShape } from '../shared/drawing'
-import { clearDrawing, pinOverlayToDisplay, setBuddyState, showLessonStep, speakingDurationMs } from './buddy'
+import {
+  clearDrawing,
+  getBuddyUpdate,
+  pinOverlayToDisplay,
+  setBuddyState,
+  setDrawingOffset,
+  showLessonStep,
+  speakingDurationMs
+} from './buddy'
 import type { ScreenCapture } from './capture'
+import { startDrawingTracker } from './drawing-tracker'
 import { logInfo } from './events'
 import type { PatchyReply, ReplyShape } from './reply-schema'
 
@@ -9,9 +18,65 @@ const DEFAULT_CIRCLE_RADIUS = 40
 const MIN_CIRCLE_RADIUS = 14
 const STOP_LESSON_KEY = 'Escape'
 
+/** Room the buddy and its speech bubble take up, masked out when tracking scrolling. */
+const BUDDY_AREA_WIDTH = 380
+const BUDDY_AREA_HEIGHT = 240
+
 /** Bumped whenever a lesson starts or stops, so a running lesson notices it was replaced. */
 let lessonGeneration = 0
 let stopKeyRegistered = false
+let stopScrollTracking: (() => void) | null = null
+
+/** What's on screen for the current lesson, so scroll tracking can mask it and move it. */
+let drawnShapes: OverlayShape[] = []
+let currentFocus: OverlayPoint | undefined
+let scrollOffset: OverlayPoint = { x: 0, y: 0 }
+
+function shapeBounds(shape: OverlayShape): Rectangle {
+  const radius = shape.radius ?? 0
+  const xs = shape.points.map((point) => point.x)
+  const ys = shape.points.map((point) => point.y)
+  const left = Math.min(...xs) - radius
+  const right = Math.max(...xs) + radius
+  const top = Math.min(...ys) - radius
+  const bottom = Math.max(...ys) + radius
+  // The label pill sits above the shape and can stick out to the right.
+  const labelAbove = shape.text ? 32 : 0
+  const labelRight = shape.text ? 160 : 0
+  return { x: left, y: top - labelAbove, width: right - left + labelRight, height: bottom - top + labelAbove }
+}
+
+/** Everything Patchy painted, in overlay coordinates: shapes, plus the buddy and bubble near the focus or cursor. */
+function paintedAreas(displayBounds: Rectangle): Rectangle[] {
+  const areas = drawnShapes.map((shape) => {
+    const bounds = shapeBounds(shape)
+    return { ...bounds, x: bounds.x + scrollOffset.x, y: bounds.y + scrollOffset.y }
+  })
+  const cursor = screen.getCursorScreenPoint()
+  const buddyAnchor = currentFocus
+    ? { x: currentFocus.x + scrollOffset.x, y: currentFocus.y + scrollOffset.y }
+    : { x: cursor.x - displayBounds.x, y: cursor.y - displayBounds.y }
+  areas.push({ x: buddyAnchor.x - BUDDY_AREA_WIDTH, y: buddyAnchor.y - BUDDY_AREA_HEIGHT, width: BUDDY_AREA_WIDTH * 2, height: BUDDY_AREA_HEIGHT * 2 })
+  return areas
+}
+
+function startScrollTracking(displayBounds: Rectangle): void {
+  // Each capture on Wayland opens the system share picker, so drawings only follow scrolling elsewhere.
+  if (getBuddyUpdate().mode !== 'follow') return
+  stopScrollTracking = startDrawingTracker({
+    displayBounds,
+    getPaintedAreas: () => paintedAreas(displayBounds),
+    onShift: (dx, dy) => {
+      scrollOffset = { x: scrollOffset.x + dx, y: scrollOffset.y + dy }
+      setDrawingOffset({ ...scrollOffset })
+    },
+    onContentChanged: () => {
+      logInfo('Screen changed under the drawings, so they were cleared')
+      stopLesson()
+      setBuddyState('idle')
+    }
+  })
+}
 
 type CoordinateMapping = { scaleX: number; scaleY: number; maxX: number; maxY: number }
 
@@ -88,6 +153,11 @@ function unregisterStopKey(): void {
 export function stopLesson(): void {
   lessonGeneration++
   unregisterStopKey()
+  stopScrollTracking?.()
+  stopScrollTracking = null
+  drawnShapes = []
+  currentFocus = undefined
+  scrollOffset = { x: 0, y: 0 }
   clearDrawing()
 }
 
@@ -103,23 +173,26 @@ export async function playLesson(reply: PatchyReply, capture: ScreenCapture): Pr
 
   pinOverlayToDisplay(capture.displayBounds)
   registerStopKey()
+  startScrollTracking(capture.displayBounds)
   logInfo(`Drawing a ${reply.steps.length}-step lesson`, { steps: reply.steps.map((step) => step.say) })
 
-  const drawnShapes: OverlayShape[] = []
   for (const [stepIndex, step] of reply.steps.entries()) {
     if (!isStillCurrent()) return
     const stepShapes = step.shapes.map((shape, shapeIndex) =>
       toOverlayShape(shape, `${generation}-${stepIndex}-${shapeIndex}`, mapping)
     )
     // Pointers only move the buddy; everything else stays drawn for the rest of the lesson.
-    drawnShapes.push(...stepShapes.filter((shape) => shape.kind !== 'pointer'))
-    showLessonStep(step.say, { shapes: [...drawnShapes], focus: focusPointOf(stepShapes) })
+    // Shapes keep the screenshot's coordinates; the scroll offset moves the whole layer.
+    drawnShapes = [...drawnShapes, ...stepShapes.filter((shape) => shape.kind !== 'pointer')]
+    currentFocus = focusPointOf(stepShapes)
+    showLessonStep(step.say, { shapes: drawnShapes, focus: currentFocus, offset: { ...scrollOffset } })
     await waitMs(speakingDurationMs(step.say))
   }
 
   if (!isStillCurrent()) return
   // The takeaway, with the buddy back beside the cursor and the drawings still visible.
-  showLessonStep(reply.say, { shapes: [...drawnShapes] })
+  currentFocus = undefined
+  showLessonStep(reply.say, { shapes: drawnShapes, offset: { ...scrollOffset } })
   await waitMs(speakingDurationMs(reply.say))
 
   if (!isStillCurrent()) return
