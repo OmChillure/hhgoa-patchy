@@ -30,7 +30,7 @@ const patchyApi: PatchyApi = {
   onBuddyCursor: (listener) => subscribe(IPC_CHANNELS.buddyCursor, listener),
 
   openAskPopup: () => ipcRenderer.invoke(IPC_CHANNELS.openAskPopup),
-  submitAskPopup: (question) => ipcRenderer.invoke(IPC_CHANNELS.submitAskPopup, question),
+  submitAskPopup: (question, selection) => ipcRenderer.invoke(IPC_CHANNELS.submitAskPopup, question, selection ?? null),
   closeAskPopup: () => ipcRenderer.invoke(IPC_CHANNELS.closeAskPopup)
 }
 

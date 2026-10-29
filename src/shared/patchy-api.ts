@@ -21,6 +21,9 @@ export const IPC_CHANNELS = {
   closeAskPopup: 'popup:close'
 } as const
 
+/** A rectangle in CSS pixels. */
+export type SelectionRect = { x: number; y: number; width: number; height: number }
+
 export type AppInfo = {
   version: string
   platform: string
@@ -51,9 +54,12 @@ export type PatchyApi = {
   onBuddyUpdate: (listener: (update: BuddyUpdate) => void) => () => void
   onBuddyCursor: (listener: (position: BuddyCursorPosition) => void) => () => void
 
-  // "Ask about my screen" popup
+  // "Ask about my screen" layer
   openAskPopup: () => Promise<void>
-  /** Hides the popup, takes a screenshot and asks the active provider. */
-  submitAskPopup: (question: string) => Promise<void>
+  /**
+   * Hides the ask layer, takes a screenshot and asks the active provider. `selection` is the box the user
+   * drew, in CSS pixels relative to the ask layer's window.
+   */
+  submitAskPopup: (question: string, selection?: SelectionRect | null) => Promise<void>
   closeAskPopup: () => Promise<void>
 }

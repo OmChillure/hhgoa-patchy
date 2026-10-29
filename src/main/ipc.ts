@@ -1,8 +1,8 @@
 import { app, ipcMain } from 'electron'
 import type { PatchyEventLevel } from '../shared/events'
-import { IPC_CHANNELS, type AppInfo } from '../shared/patchy-api'
+import { IPC_CHANNELS, type AppInfo, type SelectionRect } from '../shared/patchy-api'
 import type { ProviderId, TerminalPurpose } from '../shared/providers'
-import { hideAskPopup, showAskPopup } from './ask-popup'
+import { getAskPopupBounds, hideAskPopup, showAskPopup } from './ask-popup'
 import { getBuddyUpdate } from './buddy'
 import { listEvents, logError, logInfo, recordEvent } from './events'
 import { detectDisplaySessionType } from './platform/session'
@@ -73,11 +73,21 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.openAskPopup, () => showAskPopup())
   ipcMain.handle(IPC_CHANNELS.closeAskPopup, () => hideAskPopup())
 
-  ipcMain.handle(IPC_CHANNELS.submitAskPopup, async (_ipcEvent, question: string) => {
+  ipcMain.handle(IPC_CHANNELS.submitAskPopup, async (_ipcEvent, question: string, selection: SelectionRect | null) => {
+    // The renderer sends the box relative to the ask layer; turn it into desktop coordinates.
+    const layerBounds = getAskPopupBounds()
+    const selectionOnScreen =
+      selection && layerBounds && selection.width > 0 && selection.height > 0
+        ? { x: layerBounds.x + selection.x, y: layerBounds.y + selection.y, width: selection.width, height: selection.height }
+        : undefined
+
     hideAskPopup()
-    // Give the window manager a moment to remove the popup so it isn't in the screenshot.
+    // Give the window manager a moment to remove the layer so it isn't in the screenshot.
     await new Promise((resolve) => setTimeout(resolve, 150))
-    // Not awaited: the buddy shows the answer, the popup doesn't wait for it.
-    void runTurn({ question: String(question), recordAsTurn: true, includeScreenshot: true })
+
+    const typedQuestion = String(question).trim()
+    const finalQuestion = typedQuestion || (selectionOnScreen ? 'Explain what is in the area I selected.' : '')
+    // Not awaited: the buddy shows the answer, the layer doesn't wait for it.
+    void runTurn({ question: finalQuestion, recordAsTurn: true, includeScreenshot: true, selection: selectionOnScreen })
   })
 }

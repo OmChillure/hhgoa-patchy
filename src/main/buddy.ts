@@ -128,11 +128,38 @@ export function setBuddyState(state: BuddyState, text?: string): void {
   backToIdleTimer = null
 
   currentUpdate = { ...currentUpdate, state, text: state === 'speaking' ? text : undefined }
+  // Back to idle means the answer is over: nothing stays drawn on screen.
+  if (state === 'idle') {
+    lessonDisplayBounds = null
+    currentUpdate = { ...currentUpdate, drawing: undefined }
+  }
   broadcastUpdate()
 
   if (state === 'speaking' && text) {
     backToIdleTimer = setTimeout(() => setBuddyState('idle'), speakingDurationMs(text))
   }
+}
+
+/** Keeps the user's selected area highlighted (overlay coordinates on `displayBounds`) while Patchy answers. */
+export function showSelectionHighlight(displayBounds: Rectangle, selection: Rectangle): void {
+  pinOverlayToDisplay(displayBounds)
+  currentUpdate = {
+    ...currentUpdate,
+    drawing: {
+      shapes: [
+        {
+          id: 'user-selection',
+          kind: 'highlight',
+          color: 'violet',
+          points: [
+            { x: selection.x, y: selection.y },
+            { x: selection.x + selection.width, y: selection.y + selection.height }
+          ]
+        }
+      ]
+    }
+  }
+  broadcastUpdate()
 }
 
 /** Shows one lesson step: the bubble text plus every shape drawn so far. Timing is up to the caller. */

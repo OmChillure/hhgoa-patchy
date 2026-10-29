@@ -1,20 +1,20 @@
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { forwardConsoleToLog, loadRendererPage, secureWebPreferences } from './windows'
 
-const POPUP_WIDTH = 640
-const POPUP_HEIGHT = 96
-
+/**
+ * The "ask" layer: a transparent window over the whole display with the question box at the top.
+ * Covering the screen lets the user drag (or double-click) a box around what they want explained.
+ */
 let popupWindow: BrowserWindow | null = null
 
 function createPopupWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: POPUP_WIDTH,
-    height: POPUP_HEIGHT,
     transparent: true,
     backgroundColor: '#00000000',
     frame: false,
     hasShadow: false,
     resizable: false,
+    movable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -23,32 +23,25 @@ function createPopupWindow(): BrowserWindow {
     show: false,
     webPreferences: secureWebPreferences()
   })
-  window.setAlwaysOnTop(true, 'screen-saver')
   window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
 
-  // Clicking anywhere else dismisses it, like a launcher.
+  // Switching to another app (e.g. Alt+Tab) dismisses it.
   window.on('blur', () => window.hide())
   window.on('closed', () => {
     popupWindow = null
   })
 
-  forwardConsoleToLog(window, 'Ask popup')
+  forwardConsoleToLog(window, 'Ask layer')
   loadRendererPage(window, 'popup.html')
   return window
 }
 
-/** Shows the "Ask about my screen" box near the top of the display the cursor is on. */
+/** Shows the ask layer over the display the cursor is on. */
 export function showAskPopup(): void {
   if (!popupWindow) popupWindow = createPopupWindow()
 
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  const { x, y, width, height } = display.workArea
-  popupWindow.setBounds({
-    x: Math.round(x + (width - POPUP_WIDTH) / 2),
-    y: Math.round(y + height * 0.22),
-    width: POPUP_WIDTH,
-    height: POPUP_HEIGHT
-  })
+  popupWindow.setBounds(display.bounds)
 
   const windowToShow = popupWindow
   const reveal = (): void => {
@@ -64,6 +57,11 @@ export function showAskPopup(): void {
 
 export function isAskPopupVisible(): boolean {
   return popupWindow !== null && !popupWindow.isDestroyed() && popupWindow.isVisible()
+}
+
+/** Where the ask layer actually sits (the window manager may keep it below the top bar). */
+export function getAskPopupBounds(): Rectangle | null {
+  return popupWindow && !popupWindow.isDestroyed() ? popupWindow.getBounds() : null
 }
 
 export function hideAskPopup(): void {

@@ -39,7 +39,7 @@ src/main/
   index.ts              app start, tray, windows, global hotkey, IPC wiring
   windows.ts            dashboard window + shared helpers (secure webPreferences, page loading, console -> Logs)
   buddy.ts              buddy overlay window, cursor polling (~60fps), buddy state/mode, show/hide
-  ask-popup.ts          "Ask about my screen" box (opened by Ctrl+Space or the tray)
+  ask-popup.ts          full-screen ask layer: question box + drag or double-click to select an area (Ctrl+Space / tray)
   hotkey.ts             Ctrl+Space: start when idle, stop whatever is happening otherwise (user's choice)
   capture.ts            screenshot via desktopCapturer (buddy hidden during capture), JPEG + thumbnail
   events.ts             event log: in-memory list + events.jsonl in userData, broadcasts to the dashboard

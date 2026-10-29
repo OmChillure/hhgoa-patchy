@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AskResult, ProviderId, ProviderStatus } from '../shared/providers'
-import { setBuddyState } from './buddy'
+import type { Rectangle } from 'electron'
+import { setBuddyState, showSelectionHighlight } from './buddy'
 import { captureScreen, deleteCapture, type ScreenCapture } from './capture'
 import { logInfo, logWarn, recordEvent } from './events'
 import { playLesson, stopLesson } from './lesson'
@@ -78,6 +79,24 @@ type RunTurnOptions = {
   recordAsTurn: boolean
   /** Attach a screenshot of the user's screen (skipped for text-only providers). */
   includeScreenshot?: boolean
+  /** A box the user drew on screen (desktop coordinates); the answer focuses on it. */
+  selection?: Rectangle
+}
+
+/** Desktop coordinates -> screenshot pixel corners, clamped to the screenshot. */
+function toScreenshotRect(selection: Rectangle, capture: ScreenCapture): { x1: number; y1: number; x2: number; y2: number } {
+  const scaleX = capture.width / capture.displayBounds.width
+  const scaleY = capture.height / capture.displayBounds.height
+  const clampX = (value: number): number => Math.round(Math.min(Math.max(value, 0), capture.width))
+  const clampY = (value: number): number => Math.round(Math.min(Math.max(value, 0), capture.height))
+  const left = selection.x - capture.displayBounds.x
+  const top = selection.y - capture.displayBounds.y
+  return {
+    x1: clampX(left * scaleX),
+    y1: clampY(top * scaleY),
+    x2: clampX((left + selection.width) * scaleX),
+    y2: clampY((top + selection.height) * scaleY)
+  }
 }
 
 function shortErrorForBubble(message: string): string {
@@ -129,11 +148,30 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
   }
 
   // The model's coordinates (used for drawing later) refer to this pixel size.
-  const userText = capture
+  let userText = capture
     ? `${question}\n\n[A screenshot of the user's screen is attached: ${capture.width}x${capture.height} pixels.]`
     : question
 
-  logInfo(`Asking ${provider.name}`, { turnId, question, withScreenshot: capture !== null })
+  const selectionInScreenshot = capture && options.selection ? toScreenshotRect(options.selection, capture) : null
+  if (selectionInScreenshot) {
+    const { x1, y1, x2, y2 } = selectionInScreenshot
+    userText += `\n[The user drew a box around the area from (${x1}, ${y1}) to (${x2}, ${y2}) in screenshot pixels. Focus your answer on what is inside that box.]`
+  }
+  if (movesBuddy && capture && options.selection) {
+    // Shown after the capture so the highlight itself isn't in the screenshot.
+    const { displayBounds } = capture
+    showSelectionHighlight(displayBounds, { ...options.selection, x: options.selection.x - displayBounds.x, y: options.selection.y - displayBounds.y })
+  }
+
+  logInfo(`Asking ${provider.name}`, {
+    turnId,
+    question,
+    withScreenshot: capture !== null,
+    screenshotSize: capture ? { width: capture.width, height: capture.height } : undefined,
+    displayBounds: capture?.displayBounds,
+    selectionOnScreen: options.selection,
+    selectionInScreenshot
+  })
 
   try {
     const reply = await provider.ask({
