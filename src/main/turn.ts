@@ -42,6 +42,18 @@ How to draw (shapes):
   "blue" neutral info, "white" on dark backgrounds.`
 
 let turnInProgress = false
+let currentTurnId: string | null = null
+/** Set by the stop hotkey: the answer to this turn is still recorded but no longer shown. */
+let cancelledTurnId: string | null = null
+
+export function isTurnInProgress(): boolean {
+  return turnInProgress
+}
+
+/** Stops showing the answer to the question in flight. The CLI keeps running until it finishes. */
+export function cancelCurrentTurn(): void {
+  if (currentTurnId) cancelledTurnId = currentTurnId
+}
 
 /** The provider the user picked, or the first logged-in one (remembered for next time). */
 async function resolveActiveProvider(): Promise<ProviderStatus | null> {
@@ -101,8 +113,10 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
   }
 
   turnInProgress = true
+  currentTurnId = turnId
   const startedAt = Date.now()
   const movesBuddy = options.recordAsTurn
+  const wasCancelled = (): boolean => cancelledTurnId === turnId
   if (movesBuddy) {
     stopLesson() // a new question wipes the previous drawings
     setBuddyState('thinking')
@@ -145,7 +159,9 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
     } else {
       logInfo(`${provider.name} test passed in ${(durationMs / 1000).toFixed(1)}s`, detail)
     }
-    if (movesBuddy) {
+    if (movesBuddy && wasCancelled()) {
+      logInfo('Answer arrived after you stopped Patchy, so it was not shown', { turnId })
+    } else if (movesBuddy) {
       // Drawings only make sense over the screenshot they were made for.
       if (capture && reply.steps.length > 0) void playLesson(reply, capture)
       else setBuddyState('speaking', reply.say)
@@ -160,10 +176,11 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
     } else {
       logWarn(`${provider.name} test failed`, detail)
     }
-    if (movesBuddy) setBuddyState('speaking', shortErrorForBubble(message))
+    if (movesBuddy && !wasCancelled()) setBuddyState('speaking', shortErrorForBubble(message))
     return { ok: false, turnId, error: message, providerId: provider.id, providerName: provider.name }
   } finally {
     turnInProgress = false
+    currentTurnId = null
     if (capture) await deleteCapture(capture)
   }
 }

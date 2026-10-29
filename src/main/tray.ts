@@ -3,7 +3,7 @@ import trayIconPath from '../../resources/tray.png?asset'
 import { showAskPopup } from './ask-popup'
 import { isBuddyVisible, setBuddyVisible } from './buddy'
 import { logInfo } from './events'
-import { ASK_HOTKEY_LABEL } from './hotkey'
+import { TALK_HOTKEY_LABEL } from './hotkey'
 import { showDashboard } from './windows'
 
 // Kept at module level so the tray icon isn't garbage collected and disappear.
@@ -11,7 +11,7 @@ let tray: Tray | null = null
 
 function buildTrayMenu(): Menu {
   return Menu.buildFromTemplate([
-    { label: `Ask about my screen…  (${ASK_HOTKEY_LABEL})`, click: () => showAskPopup() },
+    { label: `Ask about my screen…  (${TALK_HOTKEY_LABEL})`, click: () => showAskPopup() },
     { label: 'Open Patchy', click: () => showDashboard() },
     {
       label: 'Show buddy',

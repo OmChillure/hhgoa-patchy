@@ -62,6 +62,10 @@ export function showAskPopup(): void {
   else reveal()
 }
 
+export function isAskPopupVisible(): boolean {
+  return popupWindow !== null && !popupWindow.isDestroyed() && popupWindow.isVisible()
+}
+
 export function hideAskPopup(): void {
   popupWindow?.hide()
 }

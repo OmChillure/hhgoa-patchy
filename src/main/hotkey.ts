@@ -1,17 +1,44 @@
 import { app, globalShortcut } from 'electron'
-import { showAskPopup } from './ask-popup'
+import { hideAskPopup, isAskPopupVisible, showAskPopup } from './ask-popup'
+import { getBuddyUpdate, setBuddyState } from './buddy'
 import { logInfo, logWarn } from './events'
+import { stopLesson } from './lesson'
+import { cancelCurrentTurn, isTurnInProgress } from './turn'
 
-export const ASK_HOTKEY = 'CommandOrControl+Shift+Space'
-export const ASK_HOTKEY_LABEL = process.platform === 'darwin' ? '⌘⇧Space' : 'Ctrl+Shift+Space'
+/**
+ * One key to start and stop Patchy, chosen by the user. While Patchy runs it replaces Ctrl+Tab
+ * (tab switching) in every app. Avoid Ctrl+C (copy), Alt+Space (GNOME window menu) and Super+Space
+ * (keyboard layout) if this is ever changed.
+ */
+export const TALK_HOTKEY = 'Control+Tab'
+export const TALK_HOTKEY_LABEL = process.platform === 'darwin' ? '⌃Tab' : 'Ctrl+Tab'
+
+/** Start when idle; otherwise stop whatever is happening (ask box, thinking, speaking, drawing). */
+function startOrStop(): void {
+  if (isAskPopupVisible()) {
+    hideAskPopup()
+    return
+  }
+
+  if (isTurnInProgress() || getBuddyUpdate().state !== 'idle') {
+    cancelCurrentTurn()
+    stopLesson()
+    setBuddyState('idle')
+    logInfo(`Stopped with ${TALK_HOTKEY_LABEL}`)
+    return
+  }
+
+  // Build step 4 turns this into "start listening"; until then it opens the ask box.
+  showAskPopup()
+}
 
 export function registerHotkeys(): void {
-  const registered = globalShortcut.register(ASK_HOTKEY, () => showAskPopup())
+  const registered = globalShortcut.register(TALK_HOTKEY, startOrStop)
   if (registered) {
-    logInfo(`Hotkey ready: ${ASK_HOTKEY_LABEL} asks about your screen`)
+    logInfo(`Hotkey ready: ${TALK_HOTKEY_LABEL} starts and stops Patchy`)
   } else {
     // Another app owns it, or the desktop (e.g. Wayland) blocks global shortcuts.
-    logWarn(`Couldn't register ${ASK_HOTKEY_LABEL}. Use "Ask about my screen" in the tray menu instead.`)
+    logWarn(`Couldn't register ${TALK_HOTKEY_LABEL}. Use "Ask about my screen" in the tray menu instead.`)
   }
 }
 
