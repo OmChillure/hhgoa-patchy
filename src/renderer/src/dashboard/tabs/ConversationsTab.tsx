@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import type { Plan } from '../../../../shared/actions'
 import type { PatchyEvent } from '../../../../shared/events'
 import { formatEventTime } from '../EventRow'
 
@@ -10,6 +11,27 @@ type TurnDetail = {
   durationMs?: number
   screenshotThumbnail?: string
   steps?: { say: string; shapeCount: number }[]
+  actions?: { type: string; title: string }[]
+  plans?: Plan[]
+}
+
+/** Placeholder plan view; FEATURES.md #2 builds the polished version. */
+function PlanView({ plan }: { plan: Plan }): ReactElement {
+  return (
+    <div className="mt-3 rounded-xl border border-violet-100 bg-violet-50/40 p-4">
+      <p className="font-semibold text-zinc-900">{plan.title}</p>
+      {plan.sections.map((section, sectionIndex) => (
+        <div key={sectionIndex} className="mt-3">
+          <p className="text-sm font-medium text-violet-800">{section.heading}</p>
+          <ul className="mt-1 list-disc pl-5 text-sm text-zinc-700">
+            {section.items.map((item, itemIndex) => (
+              <li key={itemIndex}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function ConversationsTab({ events }: { events: PatchyEvent[] }): ReactElement {
@@ -39,6 +61,16 @@ export function ConversationsTab({ events }: { events: PatchyEvent[] }): ReactEl
                     </ol>
                   )}
                   <p className="mt-2 text-sm leading-relaxed text-zinc-700">{detail.reply}</p>
+                  {detail.actions && detail.actions.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {detail.actions.map((action, actionIndex) => (
+                        <span key={actionIndex} className="rounded-full bg-violet-50 px-2.5 py-1 text-xs text-violet-700 ring-1 ring-violet-100">
+                          {action.title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {detail.plans?.map((plan, planIndex) => <PlanView key={planIndex} plan={plan} />)}
                 </>
               )}
               <p className="mt-3 text-xs text-zinc-400">
@@ -47,7 +79,8 @@ export function ConversationsTab({ events }: { events: PatchyEvent[] }): ReactEl
                   detail.providerName,
                   detail.durationMs !== undefined ? `${(detail.durationMs / 1000).toFixed(1)}s` : undefined,
                   detail.screenshotThumbnail ? 'with screenshot' : undefined,
-                  detail.steps && detail.steps.length > 0 ? `drew ${detail.steps.length} steps` : undefined
+                  detail.steps && detail.steps.length > 0 ? `drew ${detail.steps.length} steps` : undefined,
+                  detail.actions && detail.actions.length > 0 ? `${detail.actions.length} actions` : undefined
                 ]
                   .filter(Boolean)
                   .join(' · ')}

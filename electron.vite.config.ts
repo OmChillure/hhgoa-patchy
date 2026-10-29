@@ -14,7 +14,8 @@ export default defineConfig({
         input: {
           dashboard: resolve(__dirname, 'src/renderer/dashboard.html'),
           overlay: resolve(__dirname, 'src/renderer/overlay.html'),
-          popup: resolve(__dirname, 'src/renderer/popup.html')
+          popup: resolve(__dirname, 'src/renderer/popup.html'),
+          approval: resolve(__dirname, 'src/renderer/approval.html')
         }
       }
     }

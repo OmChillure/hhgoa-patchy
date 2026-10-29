@@ -4,6 +4,7 @@ import { getBuddyUpdate, setBuddyState } from './buddy'
 import { logInfo, logWarn } from './events'
 import { stopLesson } from './lesson'
 import { cancelCurrentTurn, isTurnInProgress } from './turn'
+import { cancelPendingWorkflow, getPendingWorkflow } from './workflow'
 
 /**
  * One key to start and stop Patchy, chosen by the user. While Patchy runs it replaces Ctrl+Space
@@ -13,15 +14,16 @@ import { cancelCurrentTurn, isTurnInProgress } from './turn'
 export const TALK_HOTKEY = 'Control+Space'
 export const TALK_HOTKEY_LABEL = process.platform === 'darwin' ? '⌃Space' : 'Ctrl+Space'
 
-/** Start when idle; otherwise stop whatever is happening (ask box, thinking, speaking, drawing). */
+/** Start when idle; otherwise stop whatever is happening (ask box, thinking, speaking, drawing, approval card). */
 function startOrStop(): void {
   if (isAskPopupVisible()) {
     hideAskPopup()
     return
   }
 
-  if (isTurnInProgress() || getBuddyUpdate().state !== 'idle') {
+  if (isTurnInProgress() || getBuddyUpdate().state !== 'idle' || getPendingWorkflow()) {
     cancelCurrentTurn()
+    cancelPendingWorkflow()
     stopLesson()
     setBuddyState('idle')
     logInfo(`Stopped with ${TALK_HOTKEY_LABEL}`)

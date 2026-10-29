@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import appIcon from '../../resources/icon.png?asset'
+import { IPC_CHANNELS, type DashboardTabId } from '../shared/patchy-api'
 import { logInfo, logWarn, recordEvent } from './events'
 
 let dashboardWindow: BrowserWindow | null = null
@@ -90,4 +91,13 @@ export function showDashboard(): void {
   if (dashboardWindow.isMinimized()) dashboardWindow.restore()
   dashboardWindow.show()
   dashboardWindow.focus()
+}
+
+/** Opens the dashboard on a specific tab (e.g. Conversations, to show a plan). */
+export function navigateDashboard(tabId: DashboardTabId): void {
+  showDashboard()
+  const window = dashboardWindow!
+  const sendNavigation = (): void => window.webContents.send(IPC_CHANNELS.navigateDashboard, tabId)
+  if (window.webContents.isLoading()) window.webContents.once('did-finish-load', sendNavigation)
+  else sendNavigation()
 }

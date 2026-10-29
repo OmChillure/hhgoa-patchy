@@ -31,7 +31,14 @@ const patchyApi: PatchyApi = {
 
   openAskPopup: () => ipcRenderer.invoke(IPC_CHANNELS.openAskPopup),
   submitAskPopup: (question, selection) => ipcRenderer.invoke(IPC_CHANNELS.submitAskPopup, question, selection ?? null),
-  closeAskPopup: () => ipcRenderer.invoke(IPC_CHANNELS.closeAskPopup)
+  closeAskPopup: () => ipcRenderer.invoke(IPC_CHANNELS.closeAskPopup),
+
+  getPendingWorkflow: () => ipcRenderer.invoke(IPC_CHANNELS.getPendingWorkflow),
+  onPendingWorkflowChanged: (listener) => subscribe(IPC_CHANNELS.pendingWorkflowChanged, listener),
+  respondToWorkflow: (workflowId, approve) => ipcRenderer.invoke(IPC_CHANNELS.respondToWorkflow, workflowId, approve),
+
+  onNavigateDashboard: (listener) => subscribe(IPC_CHANNELS.navigateDashboard, listener),
+  resetConversation: () => ipcRenderer.invoke(IPC_CHANNELS.resetConversation)
 }
 
 contextBridge.exposeInMainWorld('patchy', patchyApi)

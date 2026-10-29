@@ -1,3 +1,4 @@
+import type { ActionRunResult, ActionWorkflow } from './actions'
 import type { BuddyCursorPosition, BuddyUpdate } from './buddy'
 import type { PatchyEvent, PatchyEventLevel } from './events'
 import type { AskResult, PatchySettings, ProviderId, ProviderStatus, TerminalPurpose } from './providers'
@@ -18,8 +19,16 @@ export const IPC_CHANNELS = {
   getBuddyUpdate: 'buddy:get',
   openAskPopup: 'popup:open',
   submitAskPopup: 'popup:submit',
-  closeAskPopup: 'popup:close'
+  closeAskPopup: 'popup:close',
+  getPendingWorkflow: 'workflow:get-pending',
+  pendingWorkflowChanged: 'workflow:pending-changed',
+  respondToWorkflow: 'workflow:respond',
+  navigateDashboard: 'dashboard:navigate',
+  resetConversation: 'conversation:reset'
 } as const
+
+/** Dashboard tabs main can switch to (e.g. to show a plan). */
+export type DashboardTabId = 'home' | 'conversations' | 'actions' | 'logs' | 'providers' | 'plan' | 'settings'
 
 /** A rectangle in CSS pixels. */
 export type SelectionRect = { x: number; y: number; width: number; height: number }
@@ -62,4 +71,14 @@ export type PatchyApi = {
    */
   submitAskPopup: (question: string, selection?: SelectionRect | null) => Promise<void>
   closeAskPopup: () => Promise<void>
+
+  // Action workflows (approval card)
+  getPendingWorkflow: () => Promise<ActionWorkflow | null>
+  onPendingWorkflowChanged: (listener: (workflow: ActionWorkflow | null) => void) => () => void
+  /** Runs (approve) or discards the workflow; resolves with what happened to each action. */
+  respondToWorkflow: (workflowId: string, approve: boolean) => Promise<ActionRunResult[]>
+
+  onNavigateDashboard: (listener: (tabId: DashboardTabId) => void) => () => void
+  /** Forgets earlier questions so the next one starts a fresh conversation. */
+  resetConversation: () => Promise<void>
 }

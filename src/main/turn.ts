@@ -1,14 +1,22 @@
+import type { Rectangle } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { AskResult, ProviderId, ProviderStatus } from '../shared/providers'
-import type { Rectangle } from 'electron'
+import { KNOWN_SITE_IDS } from './actions/site-search'
 import { setBuddyState, showSelectionHighlight } from './buddy'
 import { captureScreen, deleteCapture, type ScreenCapture } from './capture'
 import { logInfo, logWarn, recordEvent } from './events'
 import { playLesson, stopLesson } from './lesson'
 import { detectProviders, getProvider } from './providers/registry'
+import type { PatchyReply } from './reply-schema'
 import { getSettings, updateSettings } from './settings'
+import { proposeWorkflow } from './workflow'
 
 const TURN_TIMEOUT_MS = 120_000
+
+/** How many earlier questions and answers are sent along so follow-ups ("and this one?") make sense. */
+const MEMORY_TURN_COUNT = 6
+/** After this long without a question, the next one starts a fresh conversation. */
+const MEMORY_IDLE_RESET_MS = 15 * 60 * 1000
 
 const PATCHY_SYSTEM_PROMPT = `You are Patchy, a friendly AI buddy that lives next to the user's mouse cursor on their computer.
 You help with whatever they're doing: explaining what's on screen, code, errors, charts, videos, apps, and everyday tasks.
@@ -22,7 +30,7 @@ How to talk:
 - For trading charts, explain what the chart shows for learning; never give buy or sell advice.
 - For videos, if the frame looks mid-motion, suggest pausing so your drawings line up.
 
-Answer with a JSON object {"say": "...", "steps": [...]} and nothing else.
+Answer with a JSON object {"say": "...", "steps": [...], "actions": [...]} and nothing else.
 
 When to draw (steps):
 - Draw when pointing at things makes the answer clearer: charts, UI elements, code, diagrams, video frames,
@@ -40,7 +48,57 @@ How to draw (shapes):
   "label" [position] + text; "pointer" [position] moves your cursor there without drawing.
 - text: optional 1-3 word label shown next to the shape, else null. radius: null except for circles.
 - color: "violet" by default; "green" good/up/support, "red" bad/down/resistance/errors, "yellow" attention,
-  "blue" neutral info, "white" on dark backgrounds.`
+  "blue" neutral info, "white" on dark backgrounds.
+
+When to act (actions):
+- When the user asks you to do something (open, find, search, look up, plan, book, order, buy, compare, draft,
+  write), return actions that set it up. The user approves them on a card before anything runs.
+- Combine actions into a workflow, e.g. "plan a Goa trip Saturday and order biryani tonight" -> site_search
+  google_flights, site_search ixigo_trains, show_plan with the itinerary, site_search swiggy "biryani".
+- You can't log in, pay, or click inside websites: you open the right pages with the search filled in, and the
+  user finishes there. Never claim something is booked, bought or sent.
+- In "say", tell the user what you've lined up for them to approve, in one or two sentences. Otherwise "actions"
+  is [].
+
+Action types (set unused fields to null):
+- "site_search": "site" + "query". Known site ids: ${KNOWN_SITE_IDS.join(', ')}; or any domain like "ikea.com".
+  Put every detail in the query: places, dates (use real dates), number of people, budget, sizes.
+- "web_search": "query" (+ optional "site" "youtube" or "google_maps"). Use for general lookups.
+- "open_url": "url", only when you know the exact page (a docs page, a profile, a repo).
+- "show_plan": "plan" {title, sections: [{heading, items}]} for itineraries, checklists, schedules, study plans.
+- "copy_text": "text" for drafts the user will paste (emails, messages, posts, code snippets).
+- "title": a short, specific description for the approval card.
+
+Earlier messages from this conversation may come before the question; use them for follow-ups.`
+
+type MemoryEntry = { question: string; answer: string; actionTitles: string[]; askedAt: number }
+
+let conversationMemory: MemoryEntry[] = []
+
+/** Forgets earlier questions (also happens on its own after 15 minutes without one). */
+export function resetConversation(): void {
+  conversationMemory = []
+  logInfo('Started a new conversation')
+}
+
+function rememberTurn(question: string, reply: PatchyReply): void {
+  const answer = [...reply.steps.map((step) => step.say), reply.say].join(' ')
+  conversationMemory.push({ question, answer, actionTitles: reply.actions.map((action) => action.title), askedAt: Date.now() })
+  conversationMemory = conversationMemory.slice(-MEMORY_TURN_COUNT)
+}
+
+/** Earlier turns as text. The CLIs run each question fresh, so the history travels in the prompt. */
+function conversationContext(): string {
+  const lastEntry = conversationMemory.at(-1)
+  if (lastEntry && Date.now() - lastEntry.askedAt > MEMORY_IDLE_RESET_MS) conversationMemory = []
+  if (conversationMemory.length === 0) return ''
+
+  const lines = conversationMemory.map((entry) => {
+    const actions = entry.actionTitles.length > 0 ? ` (lined up: ${entry.actionTitles.join('; ')})` : ''
+    return `User: ${entry.question}\nPatchy: ${entry.answer}${actions}`
+  })
+  return `Earlier in this conversation (oldest first, screenshots not included):\n${lines.join('\n')}\n\nNow the user asks:\n`
+}
 
 let turnInProgress = false
 let currentTurnId: string | null = null
@@ -148,9 +206,9 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
   }
 
   // The model's coordinates (used for drawing later) refer to this pixel size.
-  let userText = capture
-    ? `${question}\n\n[A screenshot of the user's screen is attached: ${capture.width}x${capture.height} pixels.]`
-    : question
+  const today = new Date().toLocaleDateString('en-CA', { weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit' })
+  let userText = `${movesBuddy ? conversationContext() : ''}${question}\n\n[Today is ${today}.]`
+  if (capture) userText += `\n[A screenshot of the user's screen is attached: ${capture.width}x${capture.height} pixels.]`
 
   const selectionInScreenshot = capture && options.selection ? toScreenshotRect(options.selection, capture) : null
   if (selectionInScreenshot) {
@@ -189,11 +247,14 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
       providerName: provider.name,
       durationMs,
       screenshotThumbnail: capture?.thumbnailDataUrl,
-      steps: reply.steps.map((step) => ({ say: step.say, shapeCount: step.shapes.length }))
+      steps: reply.steps.map((step) => ({ say: step.say, shapeCount: step.shapes.length })),
+      actions: reply.actions.map((action) => ({ type: action.type, title: action.title })),
+      plans: reply.actions.flatMap((action) => (action.plan ? [action.plan] : []))
     }
 
     if (options.recordAsTurn) {
       recordEvent({ kind: 'turn', level: 'info', title: question.slice(0, 120), detail })
+      rememberTurn(question, reply)
     } else {
       logInfo(`${provider.name} test passed in ${(durationMs / 1000).toFixed(1)}s`, detail)
     }
@@ -203,6 +264,7 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
       // Drawings only make sense over the screenshot they were made for.
       if (capture && reply.steps.length > 0) void playLesson(reply, capture)
       else setBuddyState('speaking', reply.say)
+      if (reply.actions.length > 0) proposeWorkflow(question, reply.actions)
     }
     return { ok: true, turnId, say: reply.say, providerId: provider.id, providerName: provider.name, durationMs }
   } catch (error) {

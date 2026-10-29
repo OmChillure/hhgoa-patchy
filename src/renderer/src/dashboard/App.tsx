@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import {
   ActionsIcon,
   ConversationsIcon,
@@ -13,9 +13,10 @@ import { ConversationsTab } from './tabs/ConversationsTab'
 import { HomeTab } from './tabs/HomeTab'
 import { LogsTab } from './tabs/LogsTab'
 import { ProvidersTab } from './tabs/ProvidersTab'
+import type { DashboardTabId } from '../../../shared/patchy-api'
 import { useEvents } from './useEvents'
 
-type TabId = 'home' | 'conversations' | 'actions' | 'logs' | 'providers' | 'plan' | 'settings'
+type TabId = DashboardTabId
 
 const tabs: { id: TabId; label: string; icon: () => ReactElement }[] = [
   { id: 'home', label: 'Home', icon: HomeIcon },
@@ -30,6 +31,9 @@ const tabs: { id: TabId; label: string; icon: () => ReactElement }[] = [
 export function App(): ReactElement {
   const [activeTabId, setActiveTabId] = useState<TabId>('home')
   const events = useEvents()
+
+  // Main switches tabs when it has something to show, e.g. a plan the user just approved.
+  useEffect(() => window.patchy.onNavigateDashboard(setActiveTabId), [])
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId)!
   const pendingActionCount = events.filter((event) => event.kind === 'action' && event.status === 'proposed').length

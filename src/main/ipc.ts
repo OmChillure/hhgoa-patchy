@@ -9,7 +9,8 @@ import { detectDisplaySessionType } from './platform/session'
 import { openInTerminal } from './platform/terminal'
 import { detectProviders, getProvider } from './providers/registry'
 import { getSettings, updateSettings } from './settings'
-import { runTurn } from './turn'
+import { resetConversation, runTurn } from './turn'
+import { getPendingWorkflow, respondToWorkflow } from './workflow'
 
 const allowedLevels: PatchyEventLevel[] = ['debug', 'info', 'warn', 'error']
 
@@ -90,4 +91,11 @@ export function registerIpcHandlers(): void {
     // Not awaited: the buddy shows the answer, the layer doesn't wait for it.
     void runTurn({ question: finalQuestion, recordAsTurn: true, includeScreenshot: true, selection: selectionOnScreen })
   })
+
+  ipcMain.handle(IPC_CHANNELS.getPendingWorkflow, () => getPendingWorkflow())
+  ipcMain.handle(IPC_CHANNELS.respondToWorkflow, (_ipcEvent, workflowId: string, approve: boolean) =>
+    respondToWorkflow(String(workflowId), approve === true)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.resetConversation, () => resetConversation())
 }

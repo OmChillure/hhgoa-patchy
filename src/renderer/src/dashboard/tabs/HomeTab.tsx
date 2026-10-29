@@ -64,11 +64,22 @@ export function HomeTab({ events, onOpenProviders }: HomeTabProps): ReactElement
             <span className="relative inline-flex size-3 rounded-full bg-violet-600" />
           </span>
           <h2 className="text-lg font-semibold">Patchy is running</h2>
+          <button
+            type="button"
+            onClick={() => {
+              void window.patchy.resetConversation()
+              setLastResult(null)
+            }}
+            title="Patchy remembers your last few questions for follow-ups. This starts fresh."
+            className="ml-auto cursor-pointer rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-50"
+          >
+            New conversation
+          </button>
           {activeProvider && (
             <button
               type="button"
               onClick={onOpenProviders}
-              className="ml-auto cursor-pointer rounded-full border border-violet-200 bg-white px-3 py-1 text-xs text-violet-700 hover:bg-violet-50"
+              className="cursor-pointer rounded-full border border-violet-200 bg-white px-3 py-1 text-xs text-violet-700 hover:bg-violet-50"
             >
               Using {activeProvider.name}
             </button>
