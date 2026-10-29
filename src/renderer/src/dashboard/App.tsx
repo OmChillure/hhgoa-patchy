@@ -1,0 +1,118 @@
+import { useState, type ReactElement } from 'react'
+import {
+  ActionsIcon,
+  ConversationsIcon,
+  HomeIcon,
+  LogsIcon,
+  PlanIcon,
+  ProvidersIcon,
+  SettingsIcon
+} from './icons'
+import { ComingSoonTab } from './tabs/ComingSoonTab'
+import { HomeTab } from './tabs/HomeTab'
+import { LogsTab } from './tabs/LogsTab'
+import { useEvents } from './useEvents'
+
+type TabId = 'home' | 'conversations' | 'actions' | 'logs' | 'providers' | 'plan' | 'settings'
+
+const tabs: { id: TabId; label: string; icon: () => ReactElement }[] = [
+  { id: 'home', label: 'Home', icon: HomeIcon },
+  { id: 'conversations', label: 'Conversations', icon: ConversationsIcon },
+  { id: 'actions', label: 'Actions', icon: ActionsIcon },
+  { id: 'logs', label: 'Logs', icon: LogsIcon },
+  { id: 'providers', label: 'Providers', icon: ProvidersIcon },
+  { id: 'plan', label: 'Plan', icon: PlanIcon },
+  { id: 'settings', label: 'Settings', icon: SettingsIcon }
+]
+
+export function App(): ReactElement {
+  const [activeTabId, setActiveTabId] = useState<TabId>('home')
+  const events = useEvents()
+
+  const activeTab = tabs.find((tab) => tab.id === activeTabId)!
+  const pendingActionCount = events.filter((event) => event.kind === 'action' && event.status === 'proposed').length
+  const errorCount = events.filter((event) => event.level === 'error').length
+
+  function renderActiveTab(): ReactElement {
+    switch (activeTabId) {
+      case 'home':
+        return <HomeTab events={events} />
+      case 'logs':
+        return <LogsTab events={events} />
+      case 'conversations':
+        return <ComingSoonTab buildStep={2} description="Every question you ask, what Patchy saw on screen, and its reply." />
+      case 'actions':
+        return (
+          <ComingSoonTab
+            buildStep={6}
+            description="Everything Patchy proposes or does: drawings, tabs opened, itineraries. Approve or reject here."
+          />
+        )
+      case 'providers':
+        return (
+          <ComingSoonTab buildStep={2} description="Use the AI you already pay for: Claude Code, Codex, Grok or Ollama." />
+        )
+      case 'plan':
+        return <ComingSoonTab buildStep={7} description="Free vs Pro, upgrade with Dodo Payments, and your license key." />
+      case 'settings':
+        return <ComingSoonTab buildStep={4} description="Hotkey, voice (Wispr Flow, ElevenLabs), and how the buddy looks." />
+    }
+  }
+
+  return (
+    <div className="flex h-full">
+      <nav className="flex w-56 shrink-0 flex-col border-r border-zinc-100 bg-zinc-50/60 px-3 py-5">
+        <div className="mb-6 flex items-center gap-2.5 px-2">
+          <span className="relative flex size-7 items-center justify-center rounded-full bg-violet-600">
+            <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-white" />
+          </span>
+          <span className="text-base font-semibold tracking-tight">Patchy</span>
+        </div>
+
+        <ul className="flex flex-col gap-0.5">
+          {tabs.map((tab) => {
+            const TabIcon = tab.icon
+            const isActive = tab.id === activeTabId
+            const badgeCount = tab.id === 'actions' ? pendingActionCount : tab.id === 'logs' ? errorCount : 0
+            return (
+              <li key={tab.id}>
+                <button
+                  type="button"
+                  onClick={() => setActiveTabId(tab.id)}
+                  className={`flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
+                    isActive
+                      ? 'bg-white font-medium text-zinc-900 shadow-sm ring-1 ring-zinc-200'
+                      : 'text-zinc-600 hover:bg-white/70 hover:text-zinc-900'
+                  }`}
+                >
+                  <span className={isActive ? 'text-violet-600' : 'text-zinc-400'}>
+                    <TabIcon />
+                  </span>
+                  <span className="flex-1 text-left">{tab.label}</span>
+                  {badgeCount > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 text-[11px] font-medium ${
+                        tab.id === 'logs' ? 'bg-rose-100 text-rose-700' : 'bg-violet-100 text-violet-700'
+                      }`}
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+
+        <p className="mt-auto px-3 text-xs text-zinc-400">Inspired by Clicky</p>
+      </nav>
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="border-b border-zinc-100 px-8 py-5">
+          <h1 className="text-xl font-semibold tracking-tight">{activeTab.label}</h1>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">{renderActiveTab()}</div>
+      </main>
+    </div>
+  )
+}
