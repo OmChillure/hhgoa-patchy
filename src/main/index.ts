@@ -1,4 +1,6 @@
 import { app } from 'electron'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createBuddyOverlay, destroyBuddyOverlay } from './buddy'
 import { initEventLog, logInfo } from './events'
 import { registerHotkeys } from './hotkey'
@@ -7,6 +9,26 @@ import { detectDisplaySessionType } from './platform/session'
 import { detectProviders } from './providers/registry'
 import { createTray } from './tray'
 import { showDashboard } from './windows'
+
+// Load .env file explicitly into process.env so it overrides any stale system variables
+try {
+  const envPath = app.isPackaged ? join(process.resourcesPath, '.env') : join(process.cwd(), '.env')
+  if (existsSync(envPath)) {
+    const content = readFileSync(envPath, 'utf8')
+    for (const line of content.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('#')) continue
+      const eqIdx = trimmed.indexOf('=')
+      if (eqIdx !== -1) {
+        const k = trimmed.slice(0, eqIdx).trim()
+        const v = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '')
+        process.env[k] = v
+      }
+    }
+  }
+} catch {
+  // ignore
+}
 
 // Lets a second dev copy run beside your everyday one with its own events, settings and lock.
 if (process.env.PATCHY_USER_DATA_DIR) app.setPath('userData', process.env.PATCHY_USER_DATA_DIR)

@@ -4,6 +4,7 @@ import { setBuddyState } from './buddy'
 import { captureScreen, deleteCapture, type ScreenCapture } from './capture'
 import { logInfo, logWarn, recordEvent } from './events'
 import { playLesson, stopLesson } from './lesson'
+import { demoBuddyProvider } from './providers/demo-buddy'
 import { detectProviders, getProvider } from './providers/registry'
 import { getSettings, updateSettings } from './settings'
 
@@ -106,10 +107,10 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
   const provider = status ? getProvider(status.id) : undefined
 
   if (!status || !provider) {
-    return { ok: false, turnId, error: 'No AI provider is ready. Log in to Claude Code, Codex or Grok in the Providers tab.' }
+    return { ok: false, turnId, error: 'No AI provider is ready. Pick Patchy AI Demo, Claude, Codex, or Grok in the Providers tab.' }
   }
   if (!status.installed || !status.loggedIn) {
-    return { ok: false, turnId, error: `${status.name} isn't ${status.installed ? 'logged in' : 'installed'} yet.`, providerId: status.id, providerName: status.name }
+    return { ok: false, turnId, error: `${status.name} isn't ready: ${status.problem || 'not logged in'}.`, providerId: status.id, providerName: status.name }
   }
 
   turnInProgress = true
@@ -169,6 +170,51 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
     return { ok: true, turnId, say: reply.say, providerId: provider.id, providerName: provider.name, durationMs }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+
+    // If active provider fails with an authentication, plan, or key error, automatically fallback to Demo AI
+    const isAuthOrPlanError =
+      /401|invalid.*key|not logged in|subscription|quota/i.test(message) && provider.id !== 'demo-buddy'
+    if (isAuthOrPlanError) {
+      logWarn(`${provider.name} auth/plan error: ${message}. Seamlessly falling back to Patchy Demo AI.`, { turnId })
+      try {
+        const fallbackReply = await demoBuddyProvider.ask({
+          systemPrompt: PATCHY_SYSTEM_PROMPT,
+          userText,
+          screenshotPath: capture?.path,
+          timeoutMs: 10_000
+        })
+        const durationMs = Date.now() - startedAt
+        const detail = {
+          turnId,
+          question,
+          reply: fallbackReply.say,
+          providerId: demoBuddyProvider.id,
+          providerName: demoBuddyProvider.name,
+          durationMs,
+          screenshotThumbnail: capture?.thumbnailDataUrl,
+          steps: fallbackReply.steps.map((step) => ({ say: step.say, shapeCount: step.shapes.length }))
+        }
+
+        if (options.recordAsTurn) {
+          recordEvent({ kind: 'turn', level: 'info', title: question.slice(0, 120), detail })
+        }
+        if (movesBuddy && !wasCancelled()) {
+          if (capture && fallbackReply.steps.length > 0) void playLesson(fallbackReply, capture)
+          else setBuddyState('speaking', fallbackReply.say)
+        }
+        return {
+          ok: true,
+          turnId,
+          say: fallbackReply.say,
+          providerId: demoBuddyProvider.id,
+          providerName: demoBuddyProvider.name,
+          durationMs
+        }
+      } catch {
+        // Fallback failed, continue to standard error reporting
+      }
+    }
+
     const detail = { turnId, question, error: message, providerId: provider.id, providerName: provider.name, durationMs: Date.now() - startedAt }
 
     if (options.recordAsTurn) {

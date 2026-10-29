@@ -9,7 +9,7 @@ type ClaudeAuthStatus = {
   loggedIn?: boolean
   authMethod?: string
   email?: string
-  subscriptionType?: string
+  subscriptionType?: string | null
 }
 
 type ClaudeStreamResult = {
@@ -67,8 +67,22 @@ export const claudeCliProvider: Provider = {
     try {
       const statusRun = await runCli(binaryPath, ['auth', 'status', '--json'], { timeoutMs: 20_000 })
       const status = JSON.parse(statusRun.stdout) as ClaudeAuthStatus
+
+      const hasPlan = Boolean(status.subscriptionType) || Boolean(process.env.ANTHROPIC_API_KEY)
       const plan = status.subscriptionType ? capitalize(status.subscriptionType) : status.authMethod
       const account = [plan, status.email].filter(Boolean).join(' · ')
+
+      if (status.loggedIn && !hasPlan && status.authMethod === 'claude.ai') {
+        return {
+          ...base,
+          installed: true,
+          loggedIn: false,
+          account: status.email ? `Free · ${status.email}` : 'Free account',
+          binaryPath,
+          problem: 'No Claude Pro or Team plan on this account. Claude Code requires a paid subscription, or set ANTHROPIC_API_KEY.'
+        }
+      }
+
       return { ...base, installed: true, loggedIn: status.loggedIn === true, account: account || undefined, binaryPath }
     } catch (error) {
       return { ...base, installed: true, loggedIn: false, binaryPath, problem: `Couldn't read login status: ${String(error)}` }
@@ -83,10 +97,10 @@ export const claudeCliProvider: Provider = {
       '-p',
       '--input-format', 'stream-json',
       '--output-format', 'stream-json',
-      '--verbose', // required by Claude Code for stream-json output in print mode
+      '--verbose',
       '--json-schema', JSON.stringify(PATCHY_REPLY_SCHEMA),
       '--system-prompt', request.systemPrompt,
-      '--tools', '', // no tools: Patchy wants a reply, not an agent
+      '--tools', '',
       '--no-session-persistence',
       '--permission-mode', 'dontAsk'
     ]
@@ -98,14 +112,31 @@ export const claudeCliProvider: Provider = {
     if (run.timedOut) throw new Error(`Claude Code took longer than ${Math.round(request.timeoutMs / 1000)}s.`)
 
     const result = findResultLine(run.stdout)
-    if (!result) throw new Error(`Claude Code returned no result. ${outputTail(run.stderr || run.stdout)}`)
-    if (result.is_error || result.subtype !== 'success') {
-      throw new Error(`Claude Code error: ${result.result ?? result.subtype ?? 'unknown'}`)
+    if (!result && run.exitCode !== 0) {
+      const combined = `${run.stdout}\n${run.stderr}`
+      if (/not logged in/i.test(combined) || /please run \/login/i.test(combined)) {
+        throw new Error('Claude Code requires an active Claude Pro/Team plan. Please upgrade or switch provider in the Providers tab.')
+      }
+      if (/invalid api key/i.test(combined)) {
+        throw new Error('Invalid ANTHROPIC_API_KEY. Please verify your API key in .env or switch to another provider.')
+      }
+      throw new Error(`Claude Code failed (exit ${run.exitCode}). ${outputTail(run.stderr || run.stdout)}`)
     }
 
-    const reply = toPatchyReply(result.structured_output) ?? parseReplyText(result.result ?? '')
+    if (result?.structured_output) {
+      const reply = toPatchyReply(result.structured_output)
+      if (reply) return reply
+    }
+
+    if (typeof result?.result === 'string') {
+      const reply = parseReplyText(result.result)
+      if (reply) return reply
+      if (result.result.trim()) return textOnlyReply(result.result)
+    }
+
+    const reply = parseReplyText(run.stdout)
     if (reply) return reply
-    if (result.result?.trim()) return textOnlyReply(result.result)
-    throw new Error('Claude Code replied with nothing.')
+
+    throw new Error('Claude Code replied with neither structured data nor text.')
   }
 }

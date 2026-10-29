@@ -1,4 +1,4 @@
-export type ProviderId = 'claude-cli' | 'codex-cli' | 'grok-cli'
+export type ProviderId = 'claude-cli' | 'codex-cli' | 'grok-cli' | 'anthropic-api' | 'demo-buddy'
 
 export type ProviderStatus = {
   id: ProviderId

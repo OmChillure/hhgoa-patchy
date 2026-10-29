@@ -1,0 +1,17 @@
+appId: com.patchy.app
+productName: Patchy
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: resources
+    to: resources
+win:
+  target:
+    - target: dir
+      arch:
+        - x64
+  icon: resources/icon.ico
