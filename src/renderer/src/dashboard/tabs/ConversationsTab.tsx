@@ -9,6 +9,7 @@ type TurnDetail = {
   providerName?: string
   durationMs?: number
   screenshotThumbnail?: string
+  steps?: { say: string; shapeCount: number }[]
 }
 
 export function ConversationsTab({ events }: { events: PatchyEvent[] }): ReactElement {
@@ -29,14 +30,24 @@ export function ConversationsTab({ events }: { events: PatchyEvent[] }): ReactEl
               {detail.error ? (
                 <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{detail.error}</p>
               ) : (
-                <p className="mt-2 text-sm leading-relaxed text-zinc-700">{detail.reply}</p>
+                <>
+                  {detail.steps && detail.steps.length > 0 && (
+                    <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5 text-sm text-zinc-700">
+                      {detail.steps.map((step, stepIndex) => (
+                        <li key={stepIndex}>{step.say}</li>
+                      ))}
+                    </ol>
+                  )}
+                  <p className="mt-2 text-sm leading-relaxed text-zinc-700">{detail.reply}</p>
+                </>
               )}
               <p className="mt-3 text-xs text-zinc-400">
                 {[
                   formatEventTime(turn.time),
                   detail.providerName,
                   detail.durationMs !== undefined ? `${(detail.durationMs / 1000).toFixed(1)}s` : undefined,
-                  detail.screenshotThumbnail ? 'with screenshot' : undefined
+                  detail.screenshotThumbnail ? 'with screenshot' : undefined,
+                  detail.steps && detail.steps.length > 0 ? `drew ${detail.steps.length} steps` : undefined
                 ]
                   .filter(Boolean)
                   .join(' · ')}

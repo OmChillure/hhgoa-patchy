@@ -1,5 +1,6 @@
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, screen, type Rectangle } from 'electron'
 import type { BuddyMode, BuddyState, BuddyUpdate } from '../shared/buddy'
+import type { OverlayDrawing } from '../shared/drawing'
 import { IPC_CHANNELS } from '../shared/patchy-api'
 import { logInfo } from './events'
 import { detectDisplaySessionType } from './platform/session'
@@ -13,6 +14,8 @@ let lastCursorX = Number.NaN
 let lastCursorY = Number.NaN
 let cursorPollTimer: NodeJS.Timeout | null = null
 let backToIdleTimer: NodeJS.Timeout | null = null
+/** While a lesson is drawn, the overlay stays on the display the screenshot came from. */
+let lessonDisplayBounds: Rectangle | null = null
 
 let currentUpdate: BuddyUpdate = { state: 'idle', mode: 'follow', hidden: false }
 
@@ -33,18 +36,20 @@ function pollCursor(): void {
   if (!overlayWindow || overlayWindow.isDestroyed() || currentUpdate.mode !== 'follow') return
 
   const cursorPoint = screen.getCursorScreenPoint()
-  const display = screen.getDisplayNearestPoint(cursorPoint)
+  const cursorDisplay = screen.getDisplayNearestPoint(cursorPoint)
+  const overlayBounds = lessonDisplayBounds ?? cursorDisplay.bounds
 
-  // The overlay covers one display at a time; it jumps to whichever display the cursor is on.
-  if (display.id !== overlayDisplayId) {
-    overlayWindow.setBounds(display.bounds)
-    overlayDisplayId = display.id
+  // The overlay covers one display at a time; it jumps to whichever display the cursor is on,
+  // except during a lesson, when the drawings must stay over the screen they describe.
+  if (!lessonDisplayBounds && cursorDisplay.id !== overlayDisplayId) {
+    overlayWindow.setBounds(cursorDisplay.bounds)
+    overlayDisplayId = cursorDisplay.id
   }
 
   if (cursorPoint.x === lastCursorX && cursorPoint.y === lastCursorY) return
   lastCursorX = cursorPoint.x
   lastCursorY = cursorPoint.y
-  sendToOverlay(IPC_CHANNELS.buddyCursor, { x: cursorPoint.x - display.bounds.x, y: cursorPoint.y - display.bounds.y })
+  sendToOverlay(IPC_CHANNELS.buddyCursor, { x: cursorPoint.x - overlayBounds.x, y: cursorPoint.y - overlayBounds.y })
 }
 
 /**
@@ -112,7 +117,7 @@ export function getBuddyUpdate(): BuddyUpdate {
   return currentUpdate
 }
 
-function speakingDurationMs(text: string): number {
+export function speakingDurationMs(text: string): number {
   const wordCount = text.split(/\s+/).filter(Boolean).length
   return Math.min(20_000, Math.max(4_000, 2_500 + wordCount * 380))
 }
@@ -128,6 +133,31 @@ export function setBuddyState(state: BuddyState, text?: string): void {
   if (state === 'speaking' && text) {
     backToIdleTimer = setTimeout(() => setBuddyState('idle'), speakingDurationMs(text))
   }
+}
+
+/** Shows one lesson step: the bubble text plus every shape drawn so far. Timing is up to the caller. */
+export function showLessonStep(text: string, drawing: OverlayDrawing): void {
+  if (backToIdleTimer) clearTimeout(backToIdleTimer)
+  backToIdleTimer = null
+  currentUpdate = { ...currentUpdate, state: 'speaking', text, drawing }
+  broadcastUpdate()
+}
+
+/** Pins the overlay to the display a lesson is drawn on until `clearDrawing`. */
+export function pinOverlayToDisplay(displayBounds: Rectangle): void {
+  lessonDisplayBounds = displayBounds
+  if (!overlayWindow || overlayWindow.isDestroyed()) return
+  overlayWindow.setBounds(displayBounds)
+  overlayDisplayId = screen.getDisplayMatching(displayBounds).id
+  // Force a fresh cursor sample relative to the pinned display.
+  lastCursorX = Number.NaN
+}
+
+export function clearDrawing(): void {
+  lessonDisplayBounds = null
+  if (!currentUpdate.drawing) return
+  currentUpdate = { ...currentUpdate, drawing: undefined }
+  broadcastUpdate()
 }
 
 /** Hides the buddy for a moment (e.g. during a screenshot). Resolves once the overlay has repainted. */

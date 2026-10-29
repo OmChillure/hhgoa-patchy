@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { parseReplyText, type PatchyReply } from '../reply-schema'
+import { parseReplyText, textOnlyReply, type PatchyReply } from '../reply-schema'
 import { findBinary } from './find-binary'
 import { cliWorkFolder, outputTail, runCli } from './run-cli'
 import type { DetectedProviderStatus, Provider, ProviderAskRequest } from './types'
@@ -75,7 +75,7 @@ export const grokCliProvider: Provider = {
 
       const reply = parseReplyText(run.stdout)
       if (reply) return reply
-      if (run.stdout.trim()) return { say: run.stdout.trim() }
+      if (run.stdout.trim()) return textOnlyReply(run.stdout)
       throw new Error('Grok replied with nothing.')
     } finally {
       await rm(turnFolder, { recursive: true, force: true })

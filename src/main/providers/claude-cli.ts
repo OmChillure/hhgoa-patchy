@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { PATCHY_REPLY_SCHEMA, parseReplyText, toPatchyReply, type PatchyReply } from '../reply-schema'
+import { PATCHY_REPLY_SCHEMA, parseReplyText, textOnlyReply, toPatchyReply, type PatchyReply } from '../reply-schema'
 import { findBinary } from './find-binary'
 import { outputTail, runCli } from './run-cli'
 import type { DetectedProviderStatus, Provider, ProviderAskRequest } from './types'
@@ -105,7 +105,7 @@ export const claudeCliProvider: Provider = {
 
     const reply = toPatchyReply(result.structured_output) ?? parseReplyText(result.result ?? '')
     if (reply) return reply
-    if (result.result?.trim()) return { say: result.result.trim() }
+    if (result.result?.trim()) return textOnlyReply(result.result)
     throw new Error('Claude Code replied with nothing.')
   }
 }

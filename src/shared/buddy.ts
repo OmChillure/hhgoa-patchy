@@ -1,3 +1,5 @@
+import type { OverlayDrawing } from './drawing'
+
 export type BuddyState = 'idle' | 'listening' | 'thinking' | 'speaking'
 
 /**
@@ -13,6 +15,8 @@ export type BuddyUpdate = {
   text?: string
   /** Hidden while a screenshot is taken so the buddy isn't in it. */
   hidden: boolean
+  /** Shapes drawn so far in the current lesson. */
+  drawing?: OverlayDrawing
 }
 
 /** Cursor position relative to the overlay window's top-left corner. */

@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { PATCHY_REPLY_SCHEMA, parseReplyText, type PatchyReply } from '../reply-schema'
+import { PATCHY_REPLY_SCHEMA, parseReplyText, textOnlyReply, type PatchyReply } from '../reply-schema'
 import { findBinary } from './find-binary'
 import { cliWorkFolder, outputTail, runCli } from './run-cli'
 import type { DetectedProviderStatus, Provider, ProviderAskRequest } from './types'
@@ -99,7 +99,7 @@ export const codexCliProvider: Provider = {
 
       const reply = parseReplyText(lastMessage)
       if (reply) return reply
-      if (lastMessage.trim()) return { say: lastMessage.trim() }
+      if (lastMessage.trim()) return textOnlyReply(lastMessage)
 
       // Codex writes an empty last message when the request fails; the reason is in an `ERROR:` line.
       const codexError = findCodexError(run.stderr)

@@ -3,6 +3,7 @@ import type { AskResult, ProviderId, ProviderStatus } from '../shared/providers'
 import { setBuddyState } from './buddy'
 import { captureScreen, deleteCapture, type ScreenCapture } from './capture'
 import { logInfo, logWarn, recordEvent } from './events'
+import { playLesson, stopLesson } from './lesson'
 import { detectProviders, getProvider } from './providers/registry'
 import { getSettings, updateSettings } from './settings'
 
@@ -10,13 +11,35 @@ const TURN_TIMEOUT_MS = 120_000
 
 const PATCHY_SYSTEM_PROMPT = `You are Patchy, a friendly AI buddy that lives next to the user's mouse cursor on their computer.
 You help with whatever they're doing: explaining what's on screen, code, errors, charts, videos, apps, and everyday tasks.
+You can draw on the user's screen to teach, like a teacher at a whiteboard.
 
-How to reply:
-- Your reply is spoken out loud, so talk like a helpful friend: 1-4 short sentences, plain words, no markdown, no lists.
+How to talk:
+- Everything you say is shown in a speech bubble and later spoken, so talk like a helpful friend: short sentences,
+  plain words, no markdown, no lists.
 - If a screenshot is attached, it shows the user's screen right now. Refer to what you see in it.
 - If you're not sure what the user means, ask one short question.
 - For trading charts, explain what the chart shows for learning; never give buy or sell advice.
-- Always answer with a JSON object of the form {"say": "..."} and nothing else.`
+- For videos, if the frame looks mid-motion, suggest pausing so your drawings line up.
+
+Answer with a JSON object {"say": "...", "steps": [...]} and nothing else.
+
+When to draw (steps):
+- Draw when pointing at things makes the answer clearer: charts, UI elements, code, diagrams, video frames,
+  "where is X", "explain this". Use 1-5 steps, each with one or two sentences in "say" and 1-3 shapes.
+- Don't draw for chit-chat, general knowledge, or when no screenshot is attached: then "steps" is [] and "say"
+  holds the whole answer in 1-4 sentences.
+- With steps, "say" is a one-sentence takeaway shown after the last step.
+
+How to draw (shapes):
+- Coordinates are pixels in the attached screenshot, origin top-left; the screenshot size is given with the question.
+- Look carefully and place shapes on the exact element you mean. Prefer generous shapes: circles and boxes a bit
+  larger than the target, highlights over whole regions, arrows pointing at a target from empty space.
+- kind: "circle" [center] + radius; "box" or "highlight" [top-left, bottom-right]; "arrow" [from, to];
+  "line" [from, to] (e.g. support/resistance, trend); "path" [p1, p2, ...] (trace a curve or move);
+  "label" [position] + text; "pointer" [position] moves your cursor there without drawing.
+- text: optional 1-3 word label shown next to the shape, else null. radius: null except for circles.
+- color: "violet" by default; "green" good/up/support, "red" bad/down/resistance/errors, "yellow" attention,
+  "blue" neutral info, "white" on dark backgrounds.`
 
 let turnInProgress = false
 
@@ -80,7 +103,10 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
   turnInProgress = true
   const startedAt = Date.now()
   const movesBuddy = options.recordAsTurn
-  if (movesBuddy) setBuddyState('thinking')
+  if (movesBuddy) {
+    stopLesson() // a new question wipes the previous drawings
+    setBuddyState('thinking')
+  }
 
   let capture: ScreenCapture | null = null
   if (options.includeScreenshot) {
@@ -110,7 +136,8 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
       providerId: provider.id,
       providerName: provider.name,
       durationMs,
-      screenshotThumbnail: capture?.thumbnailDataUrl
+      screenshotThumbnail: capture?.thumbnailDataUrl,
+      steps: reply.steps.map((step) => ({ say: step.say, shapeCount: step.shapes.length }))
     }
 
     if (options.recordAsTurn) {
@@ -118,7 +145,11 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
     } else {
       logInfo(`${provider.name} test passed in ${(durationMs / 1000).toFixed(1)}s`, detail)
     }
-    if (movesBuddy) setBuddyState('speaking', reply.say)
+    if (movesBuddy) {
+      // Drawings only make sense over the screenshot they were made for.
+      if (capture && reply.steps.length > 0) void playLesson(reply, capture)
+      else setBuddyState('speaking', reply.say)
+    }
     return { ok: true, turnId, say: reply.say, providerId: provider.id, providerName: provider.name, durationMs }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
