@@ -58,9 +58,11 @@ src/main/
   platform/
     session.ts          X11 / Wayland / Windows / macOS detection
     terminal.ts         opens the user's terminal running a command (install / login)
+  workflow.ts           proposes action workflows, waits for approval, runs them, records action events
+  approval-card.ts      the floating "Patchy wants to…" card (Run all / Cancel, Enter / Esc)
   actions/
-    open-tabs.ts        shell.openExternal for each URL
-    site-urls.ts        registry of supported sites; builds pre-filled search URLs (travel, food, ...)
+    run-action.ts       runs one action: open_url / web_search / site_search (browser), show_plan, copy_text
+    site-search.ts      site id or domain + query -> search URL (built-in list; FEATURES.md #1 improves it)
   voice/
     types.ts            SpeechToText and TextToSpeech interfaces
     stt-wispr.ts        Wispr Flow API (primary)
@@ -147,31 +149,24 @@ as a product, check each provider's terms for third-party use.
 
 ## Reply format (all providers return this JSON)
 
-CLI providers can't call custom tools, so every provider returns one JSON object matching `reply-schema.ts`:
+CLI providers can't call custom tools, so every provider returns one JSON object matching `reply-schema.ts`
+(every field required, nullable fields as `null`, so it also works with Codex strict mode):
 
 ```json
 {
-  "say": "This line is support. Price bounced off it three times.",
+  "say": "I've lined up flights, a hotel search, a plan and Swiggy for tonight.",
   "steps": [
-    {
-      "say": "This line is support.",
-      "shapes": [
-        { "type": "line", "from": [120, 610], "to": [980, 590], "color": "green" },
-        { "type": "circle", "center": [340, 605], "radius": 30, "color": "yellow" },
-        { "type": "label", "at": [990, 580], "text": "Support" }
-      ]
-    }
+    { "say": "This line is support.", "shapes": [
+      { "kind": "line", "points": [[120, 610], [980, 590]], "radius": null, "text": "Support", "color": "green" } ] }
   ],
   "actions": [
-    { "type": "open_tabs", "reason": "Ticket searches for your trip",
-      "searches": [{ "site": "google_flights", "from": "Pune", "to": "Goa", "date": "2026-11-15", "passengers": 2 }] },
-    { "type": "show_itinerary", "title": "Goa, 3 days", "days": [{ "day": 1, "items": ["..."] }] }
+    { "type": "site_search", "title": "Flights Pune → Goa, Sat 31 Oct", "site": "google_flights",
+      "query": "Flights from Pune to Goa on 31 October 2026", "url": null, "text": null, "plan": null }
   ]
 }
 ```
-- `steps` and `actions` are optional. Parse defensively: strip code fences, validate against the schema,
-  and on failure just speak the raw text and log a warning.
-- The prompt always includes the screenshot's width/height so coordinates can be scaled to real screen pixels.
+- Malformed steps, shapes and actions are dropped instead of failing the answer; plain text becomes `say`.
+- The prompt includes today's date, the screenshot's size, a selected area (if any) and recent conversation.
 
 ## Drawing lessons
 
@@ -183,37 +178,26 @@ CLI providers can't call custom tools, so every provider returns one JSON object
 - Videos: drawings are static, so Patchy asks the user to pause the video first.
 - Trading: Patchy explains what's on the chart for learning; it does not give buy/sell advice.
 
-## Plan and open tabs (travel, food, ...)
+## Actions (general workflows)
 
-- **No third-party APIs.** These sites have no public ordering/booking APIs, so Patchy opens normal browser tabs
-  with searches pre-filled, then uses screen reading (screenshot + model) to compare results and point at the best
-  option. Form-filling via browser automation (Playwright) is a post-hackathon idea.
-- The model never invents URLs. It returns structured **searches** and `site-urls.ts` builds the URLs:
-  ```json
-  { "type": "open_tabs", "reason": "Dinner options near you",
-    "searches": [ { "site": "swiggy", "query": "biryani" }, { "site": "zomato", "query": "biryani", "city": "pune" } ] }
-  ```
-  Travel searches carry `from`, `to`, `date`, `passengers` instead of `query`.
-- Site registry (each entry: id, category, label, `buildUrl(search)`, needed fields):
+- **No third-party APIs.** Patchy opens normal browser tabs with searches pre-filled, then uses screen reading to
+  compare results and point at the best option. Browser automation (Playwright) is a post-hackathon idea.
+- Building blocks (`src/shared/actions.ts`): `open_url`, `web_search`, `site_search` (known site id or any
+  domain + natural-language query), `show_plan` (itinerary / checklist / schedule), `copy_text` (drafts).
+  The model combines them into one workflow per request, e.g. trip + dinner = flights + trains + plan + Swiggy.
+- The model never builds URLs for searches: `actions/site-search.ts` does (built-in templates; unknown sites fall
+  back to a Google `site:` search). FEATURES.md #1 makes the travel/food builders pre-fill more.
+- Flow (`workflow.ts`): reply has actions → each recorded as `proposed` → floating approval card ("Patchy wants
+  to…", Run all / Cancel, Enter / Esc) → run in order in the user's browser / clipboard → `approved` + `done` or
+  `failed` events → the buddy says what happened. Ctrl+Space or a new workflow cancels a pending one.
+- **Placing orders/bookings:** Patchy gets the user to the seller's own page with everything filled in, but the
+  user always does the final payment. Patchy never handles card details or pays. (Dodo Payments is only for
+  selling Patchy Pro.)
 
-  | Category | Sites |
-  |---|---|
-  | Flights | Google Flights, Skyscanner |
-  | Trains | ixigo (IRCTC itself has no usable search links) |
-  | Buses | redBus |
-  | Hotels | Booking.com, MakeMyTrip |
-  | Food | Swiggy, Zomato |
+## Memory
 
-  Adding a site = one registry entry. Test every URL format by hand; sites change them. If a site has no working
-  search link, open its home page and let the buddy point at the search box.
-- Food: needs the user's city/area; ask once and remember it in Settings. Swiggy/Zomato carts and payment use the
-  user's own logged-in browser session.
-- Trips: the model can also return `show_itinerary`; the dashboard renders it and it links to the tabs it opened.
-- `open_tabs` waits for approval in the Actions tab.
-- **Placing orders/bookings:** Patchy gets the user to the seller's own checkout with everything filled in and points
-  at the cheapest option, but the user always does the final payment on that site. Patchy never handles card
-  details and never pays on the user's behalf. (Dodo Payments is only for selling Patchy Pro, not for third-party
-  purchases.)
+- The CLIs run each question fresh, so `turn.ts` sends the last 6 questions/answers (and action titles) as text
+  before the new question. Screenshots aren't resent. Resets after 15 minutes idle or via "New conversation".
 
 ## Voice
 
@@ -292,7 +276,7 @@ format above and nothing else.
 3. Buddy overlay following the cursor + screenshot sent with each question.
 4. Voice: hotkey toggles listening, Wispr Flow speech-to-text (ElevenLabs fallback), reply spoken, buddy states.
 5. Drawing lessons synced to speech. Test on a trading chart and a paused YouTube video.
-6. Actions: approval flow in the Actions tab, site registry + `open_tabs` (trips and food), itinerary view.
+6. Actions: general workflows (open / search / plan / copy) with an approval card, plus follow-up memory. (built)
 7. Payments: Plan tab, Dodo checkout link, license activation, free/Pro limits (test mode).
 8. Wayland docked mode polish, Linux AppImage + .deb.
 9. Windows: test every feature, fix paths/DPI/.cmd spawning, NSIS installer.
