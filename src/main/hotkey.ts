@@ -6,12 +6,12 @@ import { stopLesson } from './lesson'
 import { cancelCurrentTurn, isTurnInProgress } from './turn'
 
 /**
- * One key to start and stop Patchy, chosen by the user. While Patchy runs it replaces Ctrl+Tab
- * (tab switching) in every app. Avoid Ctrl+C (copy), Alt+Space (GNOME window menu) and Super+Space
- * (keyboard layout) if this is ever changed.
+ * One key to start and stop Patchy, chosen by the user. While Patchy runs it replaces Ctrl+Space
+ * (autocomplete in VS Code and other editors) in every app. Avoid Ctrl+C (copy), Alt+Space (GNOME
+ * window menu) and Super+Space (keyboard layout) if this is ever changed.
  */
-export const TALK_HOTKEY = 'Control+Tab'
-export const TALK_HOTKEY_LABEL = process.platform === 'darwin' ? '⌃Tab' : 'Ctrl+Tab'
+export const TALK_HOTKEY = 'Control+Space'
+export const TALK_HOTKEY_LABEL = process.platform === 'darwin' ? '⌃Space' : 'Ctrl+Space'
 
 /** Start when idle; otherwise stop whatever is happening (ask box, thinking, speaking, drawing). */
 function startOrStop(): void {

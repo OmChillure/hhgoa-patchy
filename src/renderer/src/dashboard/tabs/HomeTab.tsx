@@ -94,7 +94,7 @@ export function HomeTab({ events, onOpenProviders }: HomeTabProps): ReactElement
 
         {!noProviderReady && (
           <p className="mt-3 text-sm text-zinc-500">
-            To ask about what's on your screen, press <kbd className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-xs">Ctrl+Tab</kbd>{' '}
+            To ask about what's on your screen, press <kbd className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-xs">Ctrl+Space</kbd>{' '}
             anywhere, or{' '}
             <button type="button" onClick={() => void window.patchy.openAskPopup()} className="cursor-pointer font-medium text-violet-700 underline">
               open the screen question box
