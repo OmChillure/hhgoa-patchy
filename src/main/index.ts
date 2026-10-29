@@ -1,10 +1,29 @@
-import { app, ipcMain } from 'electron'
-import type { PatchyEventLevel } from '../shared/events'
-import { IPC_CHANNELS, type AppInfo } from '../shared/patchy-api'
-import { initEventLog, listEvents, logInfo, recordEvent } from './events'
+import { app } from 'electron'
+import { createBuddyOverlay, destroyBuddyOverlay } from './buddy'
+import { initEventLog, logInfo } from './events'
+import { registerHotkeys } from './hotkey'
+import { registerIpcHandlers } from './ipc'
 import { detectDisplaySessionType } from './platform/session'
+import { detectProviders } from './providers/registry'
 import { createTray } from './tray'
 import { showDashboard } from './windows'
+
+// Lets a second dev copy run beside your everyday one with its own events, settings and lock.
+if (process.env.PATCHY_USER_DATA_DIR) app.setPath('userData', process.env.PATCHY_USER_DATA_DIR)
+
+// On Wayland, Patchy must run through XWayland: native Wayland ignores always-on-top and window
+// positions, so the buddy would hide behind other windows. The platform is chosen before this file
+// runs, so it has to come from the command line: `npm run dev` passes --ozone-platform=x11, and a
+// packaged build relaunches itself with it.
+const isWaylandSession = detectDisplaySessionType() === 'wayland'
+if (isWaylandSession && app.isPackaged && !process.argv.includes('--ozone-platform=x11')) {
+  app.relaunch({ args: [...process.argv.slice(1), '--ozone-platform=x11'] })
+  app.exit(0)
+}
+
+// Screenshots must still go through PipeWire (the system screen-share picker): XWayland's own
+// X11 capture only sees other XWayland apps and leaves every native Wayland window blank.
+if (isWaylandSession) app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer')
 
 // A second launch (e.g. from the app menu) just brings the running Patchy's dashboard forward.
 if (!app.requestSingleInstanceLock()) {
@@ -12,24 +31,6 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => showDashboard())
   void startPatchy()
-}
-
-function registerIpcHandlers(): void {
-  ipcMain.handle(IPC_CHANNELS.listEvents, () => listEvents())
-
-  ipcMain.handle(IPC_CHANNELS.getAppInfo, (): AppInfo => ({
-    version: app.getVersion(),
-    platform: process.platform,
-    sessionType: detectDisplaySessionType(),
-    electronVersion: process.versions.electron
-  }))
-
-  const allowedLevels: PatchyEventLevel[] = ['debug', 'info', 'warn', 'error']
-  ipcMain.handle(IPC_CHANNELS.logFromRenderer, (_ipcEvent, level: PatchyEventLevel, title: string, detail?: unknown) => {
-    // Renderers may only add plain log lines; turns and actions are recorded by main.
-    const safeLevel = allowedLevels.includes(level) ? level : 'info'
-    recordEvent({ kind: 'log', level: safeLevel, title: String(title).slice(0, 500), detail })
-  })
 }
 
 async function startPatchy(): Promise<void> {
@@ -44,9 +45,14 @@ async function startPatchy(): Promise<void> {
   })
 
   registerIpcHandlers()
+  createBuddyOverlay()
   createTray()
+  registerHotkeys()
   showDashboard()
+  void detectProviders() // warm the cache so the first question doesn't wait for detection
 }
+
+app.on('before-quit', () => destroyBuddyOverlay())
 
 // Patchy keeps running in the tray when every window is closed.
 app.on('window-all-closed', () => {})

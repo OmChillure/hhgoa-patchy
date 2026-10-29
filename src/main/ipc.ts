@@ -1,0 +1,83 @@
+import { app, ipcMain } from 'electron'
+import type { PatchyEventLevel } from '../shared/events'
+import { IPC_CHANNELS, type AppInfo } from '../shared/patchy-api'
+import type { ProviderId, TerminalPurpose } from '../shared/providers'
+import { hideAskPopup, showAskPopup } from './ask-popup'
+import { getBuddyUpdate } from './buddy'
+import { listEvents, logError, logInfo, recordEvent } from './events'
+import { detectDisplaySessionType } from './platform/session'
+import { openInTerminal } from './platform/terminal'
+import { detectProviders, getProvider } from './providers/registry'
+import { getSettings, updateSettings } from './settings'
+import { runTurn } from './turn'
+
+const allowedLevels: PatchyEventLevel[] = ['debug', 'info', 'warn', 'error']
+
+function requireProvider(providerId: ProviderId): NonNullable<ReturnType<typeof getProvider>> {
+  const provider = getProvider(providerId)
+  if (!provider) throw new Error(`Unknown provider: ${providerId}`)
+  return provider
+}
+
+export function registerIpcHandlers(): void {
+  ipcMain.handle(IPC_CHANNELS.listEvents, () => listEvents())
+
+  ipcMain.handle(IPC_CHANNELS.getAppInfo, (): AppInfo => ({
+    version: app.getVersion(),
+    platform: process.platform,
+    sessionType: detectDisplaySessionType(),
+    electronVersion: process.versions.electron
+  }))
+
+  ipcMain.handle(IPC_CHANNELS.logFromRenderer, (_ipcEvent, level: PatchyEventLevel, title: string, detail?: unknown) => {
+    // Renderers may only add plain log lines; turns and actions are recorded by main.
+    const safeLevel = allowedLevels.includes(level) ? level : 'info'
+    recordEvent({ kind: 'log', level: safeLevel, title: String(title).slice(0, 500), detail })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.listProviders, (_ipcEvent, refresh?: boolean) => detectProviders(refresh === true))
+
+  ipcMain.handle(IPC_CHANNELS.getSettings, () => getSettings())
+
+  ipcMain.handle(IPC_CHANNELS.setActiveProvider, (_ipcEvent, providerId: ProviderId) => {
+    const provider = requireProvider(providerId)
+    logInfo(`Switched AI provider to ${provider.name}`)
+    return updateSettings({ activeProviderId: provider.id })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.openProviderTerminal, (_ipcEvent, providerId: ProviderId, purpose: TerminalPurpose) => {
+    const provider = requireProvider(providerId)
+    const commandLine =
+      purpose === 'install'
+        ? process.platform === 'win32'
+          ? provider.installCommand.windows
+          : provider.installCommand.posix
+        : provider.loginCommand
+    try {
+      openInTerminal(commandLine)
+      logInfo(`Opened a terminal to ${purpose} ${provider.name}`, { command: commandLine })
+    } catch (error) {
+      logError(`Couldn't open a terminal for ${provider.name}`, { command: commandLine, error: String(error) })
+      throw error
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.testProvider, (_ipcEvent, providerId: ProviderId) =>
+    runTurn({ question: 'Say hi and tell me you are ready, in under ten words.', providerId, recordAsTurn: false })
+  )
+
+  ipcMain.handle(IPC_CHANNELS.ask, (_ipcEvent, question: string) => runTurn({ question: String(question), recordAsTurn: true }))
+
+  ipcMain.handle(IPC_CHANNELS.getBuddyUpdate, () => getBuddyUpdate())
+
+  ipcMain.handle(IPC_CHANNELS.openAskPopup, () => showAskPopup())
+  ipcMain.handle(IPC_CHANNELS.closeAskPopup, () => hideAskPopup())
+
+  ipcMain.handle(IPC_CHANNELS.submitAskPopup, async (_ipcEvent, question: string) => {
+    hideAskPopup()
+    // Give the window manager a moment to remove the popup so it isn't in the screenshot.
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    // Not awaited: the buddy shows the answer, the popup doesn't wait for it.
+    void runTurn({ question: String(question), recordAsTurn: true, includeScreenshot: true })
+  })
+}

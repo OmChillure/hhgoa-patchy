@@ -10,9 +10,11 @@ export default defineConfig({
     plugins: [react(), tailwindcss()],
     build: {
       rollupOptions: {
-        // One HTML entry per window. The buddy overlay gets its own entry in build step 3.
+        // One HTML entry per window.
         input: {
-          dashboard: resolve(__dirname, 'src/renderer/dashboard.html')
+          dashboard: resolve(__dirname, 'src/renderer/dashboard.html'),
+          overlay: resolve(__dirname, 'src/renderer/overlay.html'),
+          popup: resolve(__dirname, 'src/renderer/popup.html')
         }
       }
     }

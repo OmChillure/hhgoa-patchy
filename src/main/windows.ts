@@ -10,7 +10,29 @@ app.on('before-quit', () => {
   isQuitting = true
 })
 
-function loadRendererPage(window: BrowserWindow, pageFileName: string): void {
+/** Same locked-down settings for every Patchy window; renderers only talk through the preload API. */
+export function secureWebPreferences(): Electron.WebPreferences {
+  return {
+    preload: join(__dirname, '../preload/index.js'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true
+  }
+}
+
+/** Renderer warnings and errors go to the Logs tab so problems are visible without DevTools. */
+export function forwardConsoleToLog(window: BrowserWindow, windowLabel: string): void {
+  window.webContents.on('console-message', (consoleEvent) => {
+    const detail = { source: consoleEvent.sourceId, line: consoleEvent.lineNumber }
+    if (consoleEvent.level === 'warning') {
+      logWarn(`${windowLabel} console: ${consoleEvent.message}`, detail)
+    } else if (consoleEvent.level === 'error') {
+      recordEvent({ kind: 'log', level: 'error', title: `${windowLabel} console: ${consoleEvent.message}`, detail })
+    }
+  })
+}
+
+export function loadRendererPage(window: BrowserWindow, pageFileName: string): void {
   // In dev, electron-vite serves the renderer with hot reload; in builds it's a file next to main.
   const devServerUrl = process.env.ELECTRON_RENDERER_URL
   if (!app.isPackaged && devServerUrl) {
@@ -31,12 +53,7 @@ function createDashboardWindow(): BrowserWindow {
     backgroundColor: '#ffffff',
     autoHideMenuBar: true,
     icon: appIcon,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
+    webPreferences: secureWebPreferences()
   })
 
   window.once('ready-to-show', () => window.show())
@@ -58,23 +75,14 @@ function createDashboardWindow(): BrowserWindow {
     return { action: 'deny' }
   })
 
-  // Renderer warnings and errors go to the Logs tab so problems are visible without DevTools.
-  window.webContents.on('console-message', (consoleEvent) => {
-    if (consoleEvent.level === 'warning') {
-      logWarn(`Dashboard console: ${consoleEvent.message}`, { source: consoleEvent.sourceId, line: consoleEvent.lineNumber })
-    } else if (consoleEvent.level === 'error') {
-      recordEvent({
-        kind: 'log',
-        level: 'error',
-        title: `Dashboard console: ${consoleEvent.message}`,
-        detail: { source: consoleEvent.sourceId, line: consoleEvent.lineNumber }
-      })
-    }
-  })
-
+  forwardConsoleToLog(window, 'Dashboard')
   loadRendererPage(window, 'dashboard.html')
   logInfo('Dashboard window created')
   return window
+}
+
+export function getDashboardWindow(): BrowserWindow | null {
+  return dashboardWindow
 }
 
 export function showDashboard(): void {
