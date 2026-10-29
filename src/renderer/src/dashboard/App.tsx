@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import {
   ActionsIcon,
   ConversationsIcon,
@@ -8,11 +8,14 @@ import {
   ProvidersIcon,
   SettingsIcon
 } from './icons'
-import { ComingSoonTab } from './tabs/ComingSoonTab'
+import { ActionsTab } from './tabs/ActionsTab'
 import { ConversationsTab } from './tabs/ConversationsTab'
 import { HomeTab } from './tabs/HomeTab'
 import { LogsTab } from './tabs/LogsTab'
+import { PlanTab } from './tabs/PlanTab'
 import { ProvidersTab } from './tabs/ProvidersTab'
+import { SettingsTab } from './tabs/SettingsTab'
+import { OnboardingModal } from './OnboardingModal'
 import { useEvents } from './useEvents'
 
 type TabId = 'home' | 'conversations' | 'actions' | 'logs' | 'providers' | 'plan' | 'settings'
@@ -29,9 +32,19 @@ const tabs: { id: TabId; label: string; icon: () => ReactElement }[] = [
 
 export function App(): ReactElement {
   const [activeTabId, setActiveTabId] = useState<TabId>('home')
+  const [showOnboarding, setShowOnboarding] = useState(false)
   const events = useEvents()
 
-  const activeTab = tabs.find((tab) => tab.id === activeTabId)!
+  useEffect(() => {
+    if (window.patchy?.getSettings) {
+      window.patchy.getSettings().then((settings) => {
+        if (!settings.onboardingDone) {
+          setShowOnboarding(true)
+        }
+      }).catch(console.error)
+    }
+  }, [])
+
   const pendingActionCount = events.filter((event) => event.kind === 'action' && event.status === 'proposed').length
   const errorCount = events.filter((event) => event.level === 'error').length
 
@@ -44,23 +57,20 @@ export function App(): ReactElement {
       case 'conversations':
         return <ConversationsTab events={events} />
       case 'actions':
-        return (
-          <ComingSoonTab
-            buildStep={6}
-            description="Everything Patchy proposes or does: drawings, tabs opened, itineraries. Approve or reject here."
-          />
-        )
+        return <ActionsTab events={events} />
       case 'providers':
         return <ProvidersTab />
       case 'plan':
-        return <ComingSoonTab buildStep={7} description="Free vs Pro, upgrade with Dodo Payments, and your license key." />
+        return <PlanTab />
       case 'settings':
-        return <ComingSoonTab buildStep={4} description="Hotkey, voice (Wispr Flow, ElevenLabs), and how the buddy looks." />
+        return <SettingsTab onRestartOnboarding={() => setShowOnboarding(true)} />
     }
   }
 
   return (
     <div className="flex h-full">
+      {showOnboarding && <OnboardingModal onComplete={() => setShowOnboarding(false)} />}
+
       <nav className="flex w-56 shrink-0 flex-col border-r border-zinc-100 bg-zinc-50/60 px-3 py-5">
         <div className="mb-6 flex items-center gap-2.5 px-2">
           <span className="relative flex size-7 items-center justify-center rounded-full bg-violet-600">
@@ -103,16 +113,9 @@ export function App(): ReactElement {
             )
           })}
         </ul>
-
-        <p className="mt-auto px-3 text-xs text-zinc-400">Inspired by Clicky</p>
       </nav>
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="border-b border-zinc-100 px-8 py-5">
-          <h1 className="text-xl font-semibold tracking-tight">{activeTab.label}</h1>
-        </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">{renderActiveTab()}</div>
-      </main>
+      <main className="flex-1 overflow-hidden bg-white">{renderActiveTab()}</main>
     </div>
   )
 }

@@ -1,14 +1,17 @@
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, shell } from 'electron'
+import type { SiteSearch } from '../shared/actions'
 import type { PatchyEventLevel } from '../shared/events'
 import { IPC_CHANNELS, type AppInfo } from '../shared/patchy-api'
-import type { ProviderId, TerminalPurpose } from '../shared/providers'
+import type { PatchySettings, ProviderId, TerminalPurpose } from '../shared/providers'
+import { buildSearchUrl } from './actions/site-urls'
 import { hideAskPopup, showAskPopup } from './ask-popup'
 import { getBuddyUpdate } from './buddy'
 import { listEvents, logError, logInfo, recordEvent } from './events'
+import { activateLicense, DODO_CHECKOUT_URL, getPlanStatus } from './payments/license'
 import { detectDisplaySessionType } from './platform/session'
 import { openInTerminal } from './platform/terminal'
 import { detectProviders, getProvider } from './providers/registry'
-import { getSettings, updateSettings } from './settings'
+import { getSettings, setSecret, updateSettings } from './settings'
 import { runTurn } from './turn'
 
 const allowedLevels: PatchyEventLevel[] = ['debug', 'info', 'warn', 'error']
@@ -79,5 +82,71 @@ export function registerIpcHandlers(): void {
     await new Promise((resolve) => setTimeout(resolve, 150))
     // Not awaited: the buddy shows the answer, the popup doesn't wait for it.
     void runTurn({ question: String(question), recordAsTurn: true, includeScreenshot: true })
+  })
+
+  // Feature extensions (added at the end)
+  ipcMain.handle(IPC_CHANNELS.respondAction, async (_ipcEvent, actionId: string, approve: boolean) => {
+    const events = listEvents()
+    const target = events.find((e) => e.kind === 'action' && (e.detail as { actionId?: string })?.actionId === actionId)
+    const actionTitle = target ? target.title : 'Action'
+
+    if (!approve) {
+      recordEvent({
+        kind: 'action',
+        level: 'info',
+        status: 'rejected',
+        title: `Rejected: ${actionTitle}`,
+        detail: { actionId }
+      })
+      return
+    }
+
+    recordEvent({
+      kind: 'action',
+      level: 'info',
+      status: 'approved',
+      title: `Approved: ${actionTitle}`,
+      detail: { actionId }
+    })
+
+    const searches = (target?.detail as { searches?: SiteSearch[] })?.searches
+    if (Array.isArray(searches) && searches.length > 0) {
+      for (const search of searches) {
+        try {
+          const { url } = buildSearchUrl(search)
+          await shell.openExternal(url)
+        } catch (err) {
+          logError(`Could not open tab for ${search.site}`, { error: String(err) })
+        }
+      }
+    }
+
+    recordEvent({
+      kind: 'action',
+      level: 'info',
+      status: 'done',
+      title: `Completed: ${actionTitle}`,
+      detail: { actionId }
+    })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.updateSettings, (_ipcEvent, partial: Partial<PatchySettings>) => {
+    return updateSettings(partial)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.setSecret, (_ipcEvent, name: 'wispr' | 'elevenlabs', value: string) => {
+    return setSecret(name, value)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.getPlanStatus, () => {
+    return getPlanStatus()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.activateLicense, (_ipcEvent, key: string) => {
+    return activateLicense(key)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.openCheckout, async () => {
+    await shell.openExternal(DODO_CHECKOUT_URL)
   })
 }

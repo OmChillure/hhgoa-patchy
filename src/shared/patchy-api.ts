@@ -2,6 +2,13 @@ import type { BuddyCursorPosition, BuddyUpdate } from './buddy'
 import type { PatchyEvent, PatchyEventLevel } from './events'
 import type { AskResult, PatchySettings, ProviderId, ProviderStatus, TerminalPurpose } from './providers'
 
+export type PlanStatus = {
+  plan: 'free' | 'pro'
+  licenseLast4?: string
+  validatedAt?: string
+  error?: string
+}
+
 export const IPC_CHANNELS = {
   listEvents: 'events:list',
   newEvent: 'events:new',
@@ -18,7 +25,15 @@ export const IPC_CHANNELS = {
   getBuddyUpdate: 'buddy:get',
   openAskPopup: 'popup:open',
   submitAskPopup: 'popup:submit',
-  closeAskPopup: 'popup:close'
+  closeAskPopup: 'popup:close',
+
+  // Feature extensions (added at the end)
+  respondAction: 'actions:respond',
+  updateSettings: 'settings:update',
+  setSecret: 'settings:set-secret',
+  getPlanStatus: 'plan:status',
+  activateLicense: 'plan:activate',
+  openCheckout: 'plan:checkout'
 } as const
 
 export type AppInfo = {
@@ -56,4 +71,12 @@ export type PatchyApi = {
   /** Hides the popup, takes a screenshot and asks the active provider. */
   submitAskPopup: (question: string) => Promise<void>
   closeAskPopup: () => Promise<void>
+
+  // Feature extensions
+  respondAction: (actionId: string, approve: boolean) => Promise<void>
+  updateSettings: (partial: Partial<PatchySettings>) => Promise<PatchySettings>
+  setSecret: (name: 'wispr' | 'elevenlabs', value: string) => Promise<{ isSet: boolean }>
+  getPlanStatus: () => Promise<PlanStatus>
+  activateLicense: (key: string) => Promise<PlanStatus>
+  openCheckout: () => Promise<void>
 }

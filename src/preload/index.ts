@@ -31,7 +31,15 @@ const patchyApi: PatchyApi = {
 
   openAskPopup: () => ipcRenderer.invoke(IPC_CHANNELS.openAskPopup),
   submitAskPopup: (question) => ipcRenderer.invoke(IPC_CHANNELS.submitAskPopup, question),
-  closeAskPopup: () => ipcRenderer.invoke(IPC_CHANNELS.closeAskPopup)
+  closeAskPopup: () => ipcRenderer.invoke(IPC_CHANNELS.closeAskPopup),
+
+  // Feature extensions (added at the end)
+  respondAction: (actionId, approve) => ipcRenderer.invoke(IPC_CHANNELS.respondAction, actionId, approve),
+  updateSettings: (partial) => ipcRenderer.invoke(IPC_CHANNELS.updateSettings, partial),
+  setSecret: (name, value) => ipcRenderer.invoke(IPC_CHANNELS.setSecret, name, value),
+  getPlanStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getPlanStatus),
+  activateLicense: (key) => ipcRenderer.invoke(IPC_CHANNELS.activateLicense, key),
+  openCheckout: () => ipcRenderer.invoke(IPC_CHANNELS.openCheckout)
 }
 
 contextBridge.exposeInMainWorld('patchy', patchyApi)

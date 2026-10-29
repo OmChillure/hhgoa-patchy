@@ -23,6 +23,19 @@ export type AskResult =
   | { ok: true; turnId: string; say: string; providerId: ProviderId; providerName: string; durationMs: number }
   | { ok: false; turnId: string; error: string; providerId?: ProviderId; providerName?: string }
 
+export type BuddySize = 'S' | 'M' | 'L'
+export type BuddyColor = 'violet' | 'emerald' | 'amber' | 'rose' | 'cyan'
+export type VoiceProvider = 'wispr' | 'elevenlabs' | 'off'
+
 export type PatchySettings = {
   activeProviderId: ProviderId | null
+  voiceProvider: VoiceProvider
+  voiceEnabled: boolean
+  buddySize: BuddySize
+  buddyColor: BuddyColor
+  homeCity: string
+  showBuddyOnStart: boolean
+  onboardingDone: boolean
+  wisprConfigured?: boolean
+  elevenlabsConfigured?: boolean
 }
