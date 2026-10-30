@@ -36,7 +36,7 @@ const supabaseAnonKey = sanitizeKey(rawSupabaseAnonKey)
 export const patchySiteUrl = sanitizeUrl(
   import.meta.env.VITE_PATCHY_SITE_URL ||
   process.env.VITE_PATCHY_SITE_URL ||
-  'http://localhost:3000'
+  'https://patchyai.mikolabs.xyz'
 )
 
 let client: SupabaseClient | null = null
