@@ -2,6 +2,7 @@ import type { AccountResult, AccountState, BrowserSignInMode } from './account'
 import type { ActionRunResult, ActionWorkflow } from './actions'
 import type { BuddyCursorPosition, BuddyUpdate, OverlayRect } from './buddy'
 import type { PatchyEvent, PatchyEventLevel } from './events'
+import type { GuideGraphStats } from './guide-graph'
 import type { AskResult, PatchySettings, ProviderId, ProviderStatus, TerminalPurpose } from './providers'
 import type { TranscribeResult, VoiceStatus } from './voice'
 
@@ -39,7 +40,8 @@ export const IPC_CHANNELS = {
   transcribe: 'voice:transcribe',
   askPopupHotkey: 'popup:hotkey',
   reportDoneButton: 'overlay:done-button',
-  guideNext: 'guide:next'
+  guideNext: 'guide:next',
+  getGuideGraphStats: 'guide-graph:stats'
 } as const
 
 /** Dashboard tabs main can switch to (e.g. to show a plan). */
@@ -121,4 +123,7 @@ export type PatchyApi = {
   reportDoneButton: (rect: OverlayRect | null) => Promise<void>
   /** "I did this step": Patchy looks at the screen again right away. */
   guideNext: () => Promise<void>
+
+  /** Guides learned in the TigerGraph Guide Graph (all users), for the Home tab. */
+  getGuideGraphStats: () => Promise<GuideGraphStats>
 }

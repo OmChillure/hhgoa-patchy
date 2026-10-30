@@ -54,7 +54,9 @@ const patchyApi: PatchyApi = {
   onAskPopupHotkey: (listener) => subscribe(IPC_CHANNELS.askPopupHotkey, listener),
 
   reportDoneButton: (rect) => ipcRenderer.invoke(IPC_CHANNELS.reportDoneButton, rect),
-  guideNext: () => ipcRenderer.invoke(IPC_CHANNELS.guideNext)
+  guideNext: () => ipcRenderer.invoke(IPC_CHANNELS.guideNext),
+
+  getGuideGraphStats: () => ipcRenderer.invoke(IPC_CHANNELS.getGuideGraphStats)
 }
 
 contextBridge.exposeInMainWorld('patchy', patchyApi)

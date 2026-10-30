@@ -7,6 +7,7 @@ import { logInfo } from './events'
 import { buildMask, changedFraction, type Frame } from './frame-shift'
 import { getLessonGeneration, showGuideStep, stopLesson } from './lesson'
 import type { PatchyReply } from './reply-schema'
+import { findSimilarGuide, saveGuideRun, type KnownGuide } from './tigergraph/guide-graph'
 import { HOW_TO_DRAW, runTurn } from './turn'
 
 /**
@@ -92,6 +93,10 @@ type GuideSession = {
   repeatedLooks: number
   /** Answers thrown away for this step because the screen changed while the AI was thinking. */
   staleRetries: number
+  /** How often each instruction was shown again: where the user got stuck (saved to the Guide Graph). */
+  repeatsPerStep: number[]
+  /** A finished guide for a similar goal from the TigerGraph Guide Graph, used as a hint and for "of ~N". */
+  knownGuide: Promise<KnownGuide | null>
 }
 
 type ScreenSnapshot = { frame: Frame; displayBounds: Rectangle; cursor: { x: number; y: number } }
@@ -150,6 +155,9 @@ function endGuide(reason: 'done' | 'stopped' | 'failed' | 'idle' | 'too-long'): 
   if (!session) return
   clearIdleTimer()
   logInfo(`Guide ended (${reason}) after ${session.instructions.length} steps`, { goal: session.goal })
+  // Every guide, finished or not, becomes a path in the Guide Graph (where people stop matters too).
+  const steps = session.instructions.map((instruction, index) => ({ instruction, repeats: session!.repeatsPerStep[index] ?? 0 }))
+  void saveGuideRun({ goal: session.goal, outcome: reason, steps })
   session = null
 }
 
@@ -169,7 +177,7 @@ function isSameInstruction(first: string, second: string): boolean {
   return shared / Math.max(1, new Set([...a, ...b]).size) > 0.7
 }
 
-function stepPrompt(current: GuideSession, reason: 'start' | 'screen-changed' | 'user-asked'): string {
+function stepPrompt(current: GuideSession, reason: 'start' | 'screen-changed' | 'user-asked', knownGuide: KnownGuide | null): string {
   const history =
     current.instructions.length === 0
       ? 'None yet: this is the first step.'
@@ -179,7 +187,12 @@ function stepPrompt(current: GuideSession, reason: 'start' | 'screen-changed' | 
     'screen-changed': 'The screen just changed, so the user probably did the last step.',
     'user-asked': "The user pressed the 'next step' key. The last step may be done, or they may be stuck on it."
   }[reason]
-  return `Goal: ${current.goal}\n\nSteps you already gave:\n${history}\n\n${why} This is step ${current.instructions.length + 1}. What should they do next?`
+  const hint = knownGuide
+    ? `\n\nA guide for a similar goal ("${knownGuide.goal}") was finished before in ${knownGuide.steps.length} steps:\n` +
+      knownGuide.steps.map((instruction, index) => `${index + 1}. ${instruction}`).join('\n') +
+      '\nUse it only as a hint for where things usually are. Trust the screenshot: the page may look different now.'
+    : ''
+  return `Goal: ${current.goal}\n\nSteps you already gave:\n${history}${hint}\n\n${why} This is step ${current.instructions.length + 1}. What should they do next?`
 }
 
 function waitingHint(): string {
@@ -205,15 +218,16 @@ async function runGuideStep(reason: 'start' | 'screen-changed' | 'user-asked'): 
   current.shownGeneration = null
   const stepNumber = current.instructions.length + 1
   const before = canWatchScreen() ? await takeSnapshot() : null
+  const knownGuide = await current.knownGuide
   const result = await runTurn({
-    question: stepPrompt(current, reason),
+    question: stepPrompt(current, reason, knownGuide),
     questionForHistory: `Guide · ${current.goal} · step ${stepNumber}`,
     systemPrompt: GUIDE_SYSTEM_PROMPT,
     useConversationMemory: false,
     recordAsTurn: true,
     includeScreenshot: true,
     selection: stepNumber === 1 ? current.selection : undefined,
-    onAnswer: (reply, capture) => void presentStep(current, reply, capture, reason, before)
+    onAnswer: (reply, capture) => void presentStep(current, reply, capture, reason, before, knownGuide)
   })
 
   if (!result.ok && session === current) endGuide('failed') // runTurn already showed the error in the bubble
@@ -226,7 +240,8 @@ async function presentStep(
   reply: PatchyReply,
   capture: ScreenCapture | null,
   reason: 'start' | 'screen-changed' | 'user-asked',
-  before: ScreenSnapshot | null
+  before: ScreenSnapshot | null,
+  knownGuide: KnownGuide | null
 ): Promise<void> {
   if (session !== current) return // stopped while thinking
 
@@ -255,12 +270,15 @@ async function presentStep(
   const lastInstruction = current.instructions.at(-1)
   if (reason === 'screen-changed' && lastInstruction && isSameInstruction(lastInstruction, step.say)) {
     current.repeatedLooks++ // the screen moved but the task didn't: same step, same number
+    current.repeatsPerStep[current.instructions.length - 1] = (current.repeatsPerStep[current.instructions.length - 1] ?? 0) + 1
   } else {
     current.repeatedLooks = 0
     current.instructions.push(step.say)
   }
   const shownNumber = current.instructions.length
-  const bubble = `Step ${shownNumber}: ${step.say}${shownNumber === 1 ? ` ${waitingHint()}` : ''}`
+  // With a known path from the Guide Graph, show roughly how far along the user is.
+  const ofTotal = knownGuide ? ` of ~${Math.max(shownNumber, knownGuide.steps.length)}` : ''
+  const bubble = `Step ${shownNumber}${ofTotal}: ${step.say}${shownNumber === 1 ? ` ${waitingHint()}` : ''}`
   // Without a screenshot (text-only AI) there's nothing to point at, but the instruction still shows.
   showGuideStep(capture ? step : { ...step, shapes: [] }, capture ?? primaryDisplayFrame(), bubble, () => {
     if (session !== current) return
@@ -289,7 +307,18 @@ function primaryDisplayFrame(): ScreenCapture {
 /** Starts guiding towards `goal` (the user's words, e.g. "guide me to make a Groq API key"). */
 export function startGuide(goal: string, selection?: Rectangle): Promise<AskResult> {
   stopGuide()
-  session = { goal: goal.trim(), instructions: [], selection, shownGeneration: null, isThinking: false, idleTimer: null, repeatedLooks: 0, staleRetries: 0 }
+  session = {
+    goal: goal.trim(),
+    instructions: [],
+    selection,
+    shownGeneration: null,
+    isThinking: false,
+    idleTimer: null,
+    repeatedLooks: 0,
+    staleRetries: 0,
+    repeatsPerStep: [],
+    knownGuide: findSimilarGuide(goal) // started now, awaited (max 2.5 s) before the first step is asked
+  }
   logInfo('Guide started', { goal: session.goal })
   return runGuideStep('start')
 }

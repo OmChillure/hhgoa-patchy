@@ -75,6 +75,9 @@ src/main/
     run-action.ts       runs one action: open_url / web_search / site_search (browser), show_plan, copy_text
     site-search.ts      site id or domain + query -> search URL (built-in list; FEATURES.md #1 improves it)
   env-file.ts           secret keys read at runtime (process env, then .env in dev); never VITE_*
+  tigergraph/
+    client.ts           TigerGraph REST: token from secret, upsert, run installed query, startup check
+    guide-graph.ts      keywords, similar_guide lookup (hint), save finished guides, stats for Home
   voice/
     types.ts            SpeechToText interface
     speech-to-text.ts   picks Wispr then Groq, validates audio, logs which one heard you
@@ -90,6 +93,7 @@ src/renderer/
   overlay.html + src/overlay/       transparent full-screen buddy (+ drawing canvas in step 5)
   popup.html + src/popup/           the "Ask about my screen" box
 supabase/schema.sql     patchy_requests table + row level security (run once in the Supabase SQL editor)
+tigergraph/setup.gsql   Guide Graph schema + queries (run once in the TigerGraph Savanna GSQL editor)
 website/                landing page + sign up / sign in / account (Vite + React + Tailwind, dark theme)
 resources/icon.png, tray.png, src/renderer/src/assets/logo.png, website/public/logo.png, favicon.png
                         the glowing violet ring logo (transparent PNGs made from the black-background original)
@@ -232,6 +236,22 @@ CLI providers can't call custom tools, so every provider returns one JSON object
 - Patchy only points: the user does every click and keystroke, and it never asks for passwords to be read out.
 - Checked with Claude Code (2026-10-30): first step put a box exactly on the target button (3.4 s); on github.com/new
   after "Click New", step 2 boxed the Repository name field (4.0 s); a finished goal came back as `DONE:` (2.4 s).
+
+## Guide Graph (TigerGraph, optional)
+
+- Every guide (finished or not) is saved as a path in TigerGraph: `PatchyUser -RAN-> GuideRun -HAS_STEP-> Step
+  -NEXT_STEP-> Step`, `GuideRun -ABOUT- Keyword` (`tigergraph/setup.gsql`; text only, never screenshots). Steps keep
+  `repeats` (shown again = where people get stuck); runs keep `outcome` (done / stopped / idle / failed / too-long).
+- When a guide starts, `similar_guide(words)` walks the goal's keywords to past finished runs and returns the one
+  sharing the most keywords (min 2) with the fewest steps. Its steps go into the step prompt as a hint ("trust the
+  screenshot") and the bubble shows "Step 2 of ~4". Lookup has a 2.5 s cap; on any problem the guide runs as before.
+- Keywords (`tigergraph/guide-graph.ts`): lowercase words minus filler ("guide me", "how do I", …), synonyms folded
+  (repo -> repository, make -> create), light plural folding. "create a new repository" meets "make a repo on github".
+- Home shows a Guide Graph card from `guide_stats()` (guides learned, % finished, top topics).
+- Client (`tigergraph/client.ts`): token from `POST {host}/gsql/v1/tokens` with the secret (cached a week, renewed on
+  401), data via `{host}/restpp/...` with `Authorization: Bearer`. Keys `TIGERGRAPH_HOST`, `TIGERGRAPH_GRAPH`,
+  `TIGERGRAPH_SECRET` are read at runtime (env-file.ts), never `VITE_`. Startup logs "TigerGraph Guide Graph
+  connected" or the error.
 
 ## Actions (general workflows)
 

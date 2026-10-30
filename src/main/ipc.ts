@@ -14,6 +14,7 @@ import { openInTerminal } from './platform/terminal'
 import { detectProviders, getProvider } from './providers/registry'
 import { getSettings, updateSettings } from './settings'
 import { resetConversation, runTurn } from './turn'
+import { getGuideGraphStats } from './tigergraph/guide-graph'
 import { getVoiceStatus, transcribe } from './voice/speech-to-text'
 import { getDashboardWindow } from './windows'
 import { getPendingWorkflow, respondToWorkflow } from './workflow'
@@ -140,6 +141,7 @@ export function registerIpcHandlers(): void {
     setDoneButtonRect(isSaneRect ? (candidate as { x: number; y: number; width: number; height: number }) : null)
   })
   ipcMain.handle(IPC_CHANNELS.guideNext, () => advanceGuide())
+  ipcMain.handle(IPC_CHANNELS.getGuideGraphStats, () => getGuideGraphStats())
 
   ipcMain.handle(IPC_CHANNELS.getVoiceStatus, () => getVoiceStatus())
   ipcMain.handle(IPC_CHANNELS.transcribe, (_ipcEvent, wavAudio: unknown) => {

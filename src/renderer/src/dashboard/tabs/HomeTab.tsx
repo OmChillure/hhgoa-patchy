@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import type { PatchyEvent } from '../../../../shared/events'
 import type { AppInfo } from '../../../../shared/patchy-api'
 import type { AskResult } from '../../../../shared/providers'
+import type { GuideGraphStats } from '../../../../shared/guide-graph'
 import type { VoiceStatus } from '../../../../shared/voice'
 import { BarWall } from '../BarWall'
 import { EventRow } from '../EventRow'
@@ -13,6 +14,56 @@ const sessionLabels: Record<string, string> = {
   windows: 'Windows',
   macos: 'macOS',
   unknown: 'Unknown session'
+}
+
+/** What the TigerGraph Guide Graph has learned from everyone's guides. Hidden until TigerGraph is set up. */
+function GuideGraphCard(): ReactElement | null {
+  const [stats, setStats] = useState<GuideGraphStats | null>(null)
+
+  useEffect(() => {
+    const load = (): void => void window.patchy.getGuideGraphStats().then(setStats)
+    load()
+    const timer = window.setInterval(load, 30_000) // new guides land in the graph while Patchy runs
+    return () => window.clearInterval(timer)
+  }, [])
+
+  if (!stats || !stats.configured) return null
+  return (
+    <section className="rounded-2xl border border-line bg-panel p-5">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-medium text-white">Guide Graph</h3>
+        <span className="font-mono text-[10px] uppercase tracking-[0.15em] text-zinc-500">TigerGraph</span>
+      </div>
+      {'error' in stats ? (
+        <p className="mt-3 text-sm text-amber-200">Can't reach TigerGraph right now: {stats.error}</p>
+      ) : (
+        <>
+          <p className="mt-1 text-xs text-zinc-500">Every guide becomes a path, so the next one knows the way.</p>
+          <div className="mt-4 flex gap-8">
+            <div>
+              <div className="text-3xl font-extralight text-white">{stats.totalRuns}</div>
+              <div className="text-xs text-zinc-500">guides learned</div>
+            </div>
+            <div>
+              <div className="text-3xl font-extralight text-white">
+                {stats.totalRuns > 0 ? Math.round((stats.finishedRuns / stats.totalRuns) * 100) : 0}%
+              </div>
+              <div className="text-xs text-zinc-500">finished</div>
+            </div>
+          </div>
+          {stats.topTopics.length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {stats.topTopics.map((topic) => (
+                <span key={topic.word} className="rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-xs text-blue-200">
+                  {topic.word} <span className="text-blue-300/60">· {topic.runs}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
 }
 
 function StatusPill({ label, value }: { label: string; value: string }): ReactElement {
@@ -168,6 +219,8 @@ export function HomeTab({ events, onOpenProviders }: HomeTabProps): ReactElement
         />
         <StatusPill label="Events recorded" value={String(events.length)} />
       </section>
+
+      <GuideGraphCard />
 
       <section>
         <h3 className="mb-2 text-sm font-medium text-zinc-500">Recent activity</h3>

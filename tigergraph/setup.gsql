@@ -1,0 +1,54 @@
+# Patchy Guide Graph: every finished guide is a path of steps; new guides look up the best known path.
+# Paste into the GSQL editor of your TigerGraph Savanna workspace and run it once (see CLAUDE.md "Guide Graph").
+# Only text is stored: the goal, the step instructions, and the user's Patchy account id. Never screenshots.
+
+USE GLOBAL
+
+CREATE VERTEX PatchyUser (PRIMARY_ID id STRING) WITH primary_id_as_attribute="true"
+CREATE VERTEX GuideRun (PRIMARY_ID id STRING, goal STRING, outcome STRING, step_count INT, finished_at DATETIME) WITH primary_id_as_attribute="true"
+CREATE VERTEX Step (PRIMARY_ID id STRING, instruction STRING, step_no INT, repeats INT) WITH primary_id_as_attribute="true"
+CREATE VERTEX Keyword (PRIMARY_ID word STRING) WITH primary_id_as_attribute="true"
+
+CREATE DIRECTED EDGE RAN (FROM PatchyUser, TO GuideRun)
+CREATE DIRECTED EDGE HAS_STEP (FROM GuideRun, TO Step)
+CREATE DIRECTED EDGE NEXT_STEP (FROM Step, TO Step)
+CREATE UNDIRECTED EDGE ABOUT (FROM GuideRun, TO Keyword)
+
+CREATE GRAPH PatchyGuides (PatchyUser, GuideRun, Step, Keyword, RAN, HAS_STEP, NEXT_STEP, ABOUT)
+
+USE GRAPH PatchyGuides
+
+# The finished guide that shares the most keywords with a new goal (fewest steps wins a tie), plus its steps.
+CREATE OR REPLACE QUERY similar_guide(SET<STRING> words) FOR GRAPH PatchyGuides SYNTAX v2 {
+  SumAccum<INT> @shared;
+  Words = to_vertex_set(words, "Keyword");
+  Runs = SELECT r FROM Words:k -(ABOUT)- GuideRun:r
+         WHERE r.outcome == "done"
+         ACCUM r.@shared += 1
+         ORDER BY r.@shared DESC, r.step_count ASC
+         LIMIT 1;
+  Steps = SELECT s FROM Runs:r -(HAS_STEP>)- Step:s;
+  PRINT Runs;
+  PRINT Steps;
+}
+
+# For the dashboard: how many guides ran and finished, and the most guided topics.
+CREATE OR REPLACE QUERY guide_stats() FOR GRAPH PatchyGuides SYNTAX v2 {
+  SumAccum<INT> @runs;
+  SumAccum<INT> @done;
+  SumAccum<INT> @@total_runs;
+  SumAccum<INT> @@total_done;
+  AllRuns = {GuideRun.*};
+  AllRuns = SELECT r FROM AllRuns:r
+            ACCUM @@total_runs += 1,
+                  IF r.outcome == "done" THEN @@total_done += 1 END;
+  Words = SELECT k FROM AllRuns:r -(ABOUT)- Keyword:k
+          ACCUM k.@runs += 1,
+                IF r.outcome == "done" THEN k.@done += 1 END
+          ORDER BY k.@runs DESC
+          LIMIT 6;
+  PRINT @@total_runs AS total_runs, @@total_done AS total_done;
+  PRINT Words;
+}
+
+INSTALL QUERY similar_guide, guide_stats
