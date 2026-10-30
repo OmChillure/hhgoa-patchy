@@ -1,3 +1,4 @@
+import type { AccountResult, AccountState, BrowserSignInMode } from './account'
 import type { ActionRunResult, ActionWorkflow } from './actions'
 import type { BuddyCursorPosition, BuddyUpdate } from './buddy'
 import type { PatchyEvent, PatchyEventLevel } from './events'
@@ -24,7 +25,15 @@ export const IPC_CHANNELS = {
   pendingWorkflowChanged: 'workflow:pending-changed',
   respondToWorkflow: 'workflow:respond',
   navigateDashboard: 'dashboard:navigate',
-  resetConversation: 'conversation:reset'
+  resetConversation: 'conversation:reset',
+  getAccount: 'account:get',
+  accountChanged: 'account:changed',
+  signIn: 'account:sign-in',
+  signUp: 'account:sign-up',
+  signOut: 'account:sign-out',
+  openWebsite: 'account:open-website',
+  startBrowserSignIn: 'account:browser-sign-in',
+  cancelBrowserSignIn: 'account:browser-sign-in-cancel'
 } as const
 
 /** Dashboard tabs main can switch to (e.g. to show a plan). */
@@ -81,4 +90,16 @@ export type PatchyApi = {
   onNavigateDashboard: (listener: (tabId: DashboardTabId) => void) => () => void
   /** Forgets earlier questions so the next one starts a fresh conversation. */
   resetConversation: () => Promise<void>
+
+  // Patchy account (Supabase email login). Every question is saved under the signed-in account.
+  getAccount: () => Promise<AccountState>
+  onAccountChanged: (listener: (state: AccountState) => void) => () => void
+  signIn: (email: string, password: string) => Promise<AccountResult>
+  signUp: (email: string, password: string) => Promise<AccountResult>
+  signOut: () => Promise<void>
+  /** Opens a page of the Patchy website (e.g. "/account") in the user's browser. */
+  openWebsite: (path: string) => Promise<void>
+  /** Opens the website to sign in or sign up; Patchy signs in by itself when the website is done. */
+  startBrowserSignIn: (mode: BrowserSignInMode) => Promise<void>
+  cancelBrowserSignIn: () => Promise<void>
 }

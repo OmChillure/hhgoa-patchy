@@ -14,6 +14,8 @@ import { HomeTab } from './tabs/HomeTab'
 import { LogsTab } from './tabs/LogsTab'
 import { ProvidersTab } from './tabs/ProvidersTab'
 import type { DashboardTabId } from '../../../shared/patchy-api'
+import { SignInScreen } from './SignInScreen'
+import { useAccount } from './useAccount'
 import { useEvents } from './useEvents'
 
 type TabId = DashboardTabId
@@ -31,9 +33,14 @@ const tabs: { id: TabId; label: string; icon: () => ReactElement }[] = [
 export function App(): ReactElement {
   const [activeTabId, setActiveTabId] = useState<TabId>('home')
   const events = useEvents()
+  const account = useAccount()
 
   // Main switches tabs when it has something to show, e.g. a plan the user just approved.
   useEffect(() => window.patchy.onNavigateDashboard(setActiveTabId), [])
+
+  if (!account) return <div className="h-full bg-white" />
+  // With accounts on (Supabase in .env), everything Patchy does belongs to a signed-in user.
+  if (account.configured && !account.signedIn) return <SignInScreen account={account} />
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId)!
   const pendingActionCount = events.filter((event) => event.kind === 'action' && event.status === 'proposed').length
@@ -108,7 +115,32 @@ export function App(): ReactElement {
           })}
         </ul>
 
-        <p className="mt-auto px-3 text-xs text-zinc-400">Inspired by Clicky</p>
+        <div className="mt-auto flex flex-col gap-3 px-3">
+          {account.signedIn && (
+            <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5">
+              <div className="truncate text-xs font-medium text-zinc-800" title={account.email}>
+                {account.email}
+              </div>
+              <div className="mt-1 flex gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => void window.patchy.openWebsite('/account')}
+                  className="cursor-pointer text-violet-700 hover:underline"
+                >
+                  Account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void window.patchy.signOut()}
+                  className="cursor-pointer text-zinc-500 hover:text-zinc-800 hover:underline"
+                >
+                  Sign out
+                </button>
+              </div>
+            </div>
+          )}
+          <p className="text-xs text-zinc-400">Inspired by Clicky</p>
+        </div>
       </nav>
 
       <main className="flex min-w-0 flex-1 flex-col">

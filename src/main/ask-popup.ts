@@ -1,5 +1,7 @@
 import { BrowserWindow, screen, type Rectangle } from 'electron'
-import { forwardConsoleToLog, loadRendererPage, secureWebPreferences } from './windows'
+import { isAllowedToAsk } from './account/account'
+import { logInfo } from './events'
+import { forwardConsoleToLog, loadRendererPage, secureWebPreferences, showDashboard } from './windows'
 
 /**
  * The "ask" layer: a transparent window over the whole display with the question box at the top.
@@ -38,6 +40,13 @@ function createPopupWindow(): BrowserWindow {
 
 /** Shows the ask layer over the display the cursor is on. */
 export function showAskPopup(): void {
+  // Questions belong to an account: signed out, the hotkey and tray open the sign-in screen instead.
+  if (!isAllowedToAsk()) {
+    logInfo('Sign in to Patchy to ask questions')
+    showDashboard()
+    return
+  }
+
   if (!popupWindow) popupWindow = createPopupWindow()
 
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())

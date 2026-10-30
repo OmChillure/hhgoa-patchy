@@ -47,6 +47,12 @@ src/main/
   reply-schema.ts       JSON schema + TypeScript types for the provider reply
   ipc.ts                all ipcMain handlers
   settings.ts           settings.json in userData (active provider, ...)
+  account/
+    supabase-client.ts  the one Supabase client (main only), session in userData/account.bin (OS keyring)
+    account.ts          sign in / up / out, account state broadcast, isAllowedToAsk() gate
+    request-sync.ts     saves every turn + action to the patchy_requests table under the signed-in user
+    browser-sign-in.ts  "Sign in with browser": one-time state, website /connect, patchy://auth-callback
+    open-link.ts        handles patchy:// links from the website (open, sign-in, auth-callback)
   providers/
     types.ts            Provider interface
     registry.ts         all providers, cached parallel detection
@@ -58,6 +64,7 @@ src/main/
   platform/
     session.ts          X11 / Wayland / Windows / macOS detection
     terminal.ts         opens the user's terminal running a command (install / login)
+    url-scheme.ts       registers patchy:// (Linux: ~/.local/share/applications .desktop + xdg-mime)
   workflow.ts           proposes action workflows, waits for approval, runs them, records action events
   approval-card.ts      the floating "Patchy wants to…" card (Run all / Cancel, Enter / Esc)
   actions/
@@ -76,6 +83,8 @@ src/renderer/
   dashboard.html + src/dashboard/   the main window (tabs)
   overlay.html + src/overlay/       transparent full-screen buddy (+ drawing canvas in step 5)
   popup.html + src/popup/           the "Ask about my screen" box
+supabase/schema.sql     patchy_requests table + row level security (run once in the Supabase SQL editor)
+website/                landing page + sign up / sign in / account (Vite + React + Tailwind, dark theme)
 ```
 
 ## The two windows
@@ -225,6 +234,27 @@ CLI providers can't call custom tools, so every provider returns one JSON object
   premium voice). Keep limits generous for the demo.
 - Log purchases/activations as events (never log the full license key; show the last 4 chars).
 
+## Accounts (Supabase email login)
+
+- One Supabase project serves the desktop app and `website/`. `.env` in the repo root holds `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PUBLISHABLE_KEY` (older projects: `VITE_SUPABASE_ANON_KEY`) and `VITE_PATCHY_SITE_URL`; both apps read it (electron-vite bakes `VITE_*` into main).
+  Empty = accounts off, Patchy works as before.
+- With accounts on, the dashboard shows a sign-in screen until the user signs in, and `isAllowedToAsk()` blocks
+  the hotkey, tray and Ask box. Every `turn` and `action` event is inserted into `patchy_requests` with the
+  user's id (RLS: users only read/insert their own rows). Screenshots and thumbnails never leave the computer.
+- Supabase runs only in main; the session file is encrypted with `safeStorage` (plain file + warning when Linux
+  has no keyring). Renderers get `AccountState` (never tokens) over IPC.
+- **Sign in with browser** (`account/browser-sign-in.ts`, website `/connect`): Patchy makes a one-time `state`
+  (15 min) and opens `<site>/connect?state=…`. The website signs the user in (or up), then signs in a **second,
+  separate time** with a throwaway client and opens `patchy://auth-callback?state=…#access_token=…&refresh_token=…`.
+  Patchy only accepts the link if `state` matches (so other pages can't sign it into their account), then
+  refreshes so the tokens that travelled through the link are spent. Never hand over the website's own session:
+  two clients sharing one Supabase session log each other out when refresh tokens rotate.
+- `patchy://sign-in?email=…` (the website's "Open Patchy") starts that flow when the app is signed out.
+  The in-app email/password form is kept as a fallback behind "Use email and password here instead".
+- Supabase dashboard setup: Authentication -> URL Configuration: Site URL = `VITE_PATCHY_SITE_URL`, add
+  `<site>/**` to Redirect URLs (email confirmation lands on `/account`, password reset on `/reset-password`).
+
 ## System prompt (summary)
 
 Patchy is a friendly helper for whatever is on screen. Spoken replies are short (2-4 sentences). Use `steps` to draw
@@ -302,6 +332,8 @@ npm run build       # production bundle in out/
 - If it fails with `Cannot read properties of undefined (reading 'on')` on `electron.app`, the shell has
   `ELECTRON_RUN_AS_NODE=1` (set inside VS Code extension processes). Run `env -u ELECTRON_RUN_AS_NODE npm run dev`.
 - Events are stored in `~/.config/Patchy/events.jsonl` on Linux.
+- Website: `cd website && npm install && npm run dev` (http://localhost:3000; 5173 is the desktop dev server).
+  `npm run build` there type-checks and outputs `website/dist` (SPA: `vercel.json` / `_redirects` included).
 - Patchy allows one running copy per data folder. To run a second dev copy beside your everyday one, give it its own
   folder: `PATCHY_USER_DATA_DIR=/tmp/patchy-dev npm run dev`.
 

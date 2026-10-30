@@ -1,9 +1,13 @@
 import { app } from 'electron'
+import { initAccount } from './account/account'
+import { handlePatchyLink } from './account/open-link'
+import { startRequestSync } from './account/request-sync'
 import { createBuddyOverlay, destroyBuddyOverlay } from './buddy'
 import { initEventLog, logInfo } from './events'
 import { registerHotkeys } from './hotkey'
 import { registerIpcHandlers } from './ipc'
 import { detectDisplaySessionType } from './platform/session'
+import { findSchemeUrl, registerUrlScheme } from './platform/url-scheme'
 import { detectProviders } from './providers/registry'
 import { createTray } from './tray'
 import { showDashboard } from './windows'
@@ -29,7 +33,16 @@ if (isWaylandSession) app.commandLine.appendSwitch('enable-features', 'WebRTCPip
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => showDashboard())
+  app.on('second-instance', (_event, argv) => {
+    const link = findSchemeUrl(argv)
+    if (link) handlePatchyLink(link)
+    else showDashboard()
+  })
+  // macOS delivers patchy:// links as an event instead of a command-line argument.
+  app.on('open-url', (event, link) => {
+    event.preventDefault()
+    if (app.isReady()) handlePatchyLink(link)
+  })
   void startPatchy()
 }
 
@@ -45,10 +58,16 @@ async function startPatchy(): Promise<void> {
   })
 
   registerIpcHandlers()
+  startRequestSync()
+  // Restore the sign-in before the hotkey works, but don't hold up startup on a slow network.
+  await Promise.race([initAccount(), new Promise((resolve) => setTimeout(resolve, 3000))])
+  void registerUrlScheme()
   createBuddyOverlay()
   createTray()
   registerHotkeys()
   showDashboard()
+  const startupLink = findSchemeUrl(process.argv)
+  if (startupLink) handlePatchyLink(startupLink)
   void detectProviders() // warm the cache so the first question doesn't wait for detection
 }
 

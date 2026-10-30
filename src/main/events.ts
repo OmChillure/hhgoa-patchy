@@ -11,6 +11,7 @@ let recentEvents: PatchyEvent[] = []
 let eventsFilePath = ''
 // Writes are chained so lines land in the file in the same order events were recorded.
 let pendingFileWrite: Promise<void> = Promise.resolve()
+const recordedListeners: ((event: PatchyEvent) => void)[] = []
 
 /** Loads recent history from events.jsonl so the dashboard shows past sessions too. */
 export async function initEventLog(): Promise<void> {
@@ -58,6 +59,8 @@ export function recordEvent(newEvent: NewPatchyEvent): PatchyEvent {
     if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.newEvent, event)
   }
 
+  for (const listener of recordedListeners) listener(event)
+
   return event
 }
 
@@ -75,4 +78,9 @@ export function logError(title: string, detail?: unknown): PatchyEvent {
 
 export function listEvents(): PatchyEvent[] {
   return [...recentEvents]
+}
+
+/** Lets other modules (e.g. the account sync) see every event as it's recorded. */
+export function onEventRecorded(listener: (event: PatchyEvent) => void): void {
+  recordedListeners.push(listener)
 }

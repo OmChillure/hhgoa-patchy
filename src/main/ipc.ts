@@ -1,7 +1,10 @@
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, shell } from 'electron'
 import type { PatchyEventLevel } from '../shared/events'
 import { IPC_CHANNELS, type AppInfo, type SelectionRect } from '../shared/patchy-api'
 import type { ProviderId, TerminalPurpose } from '../shared/providers'
+import { getAccountState, isAllowedToAsk, signIn, signOut, signUp } from './account/account'
+import { cancelBrowserSignIn, startBrowserSignIn } from './account/browser-sign-in'
+import { patchySiteUrl } from './account/supabase-client'
 import { getAskPopupBounds, hideAskPopup, showAskPopup } from './ask-popup'
 import { getBuddyUpdate } from './buddy'
 import { listEvents, logError, logInfo, recordEvent } from './events'
@@ -67,7 +70,10 @@ export function registerIpcHandlers(): void {
     runTurn({ question: 'Say hi and tell me you are ready, in under ten words.', providerId, recordAsTurn: false })
   )
 
-  ipcMain.handle(IPC_CHANNELS.ask, (_ipcEvent, question: string) => runTurn({ question: String(question), recordAsTurn: true }))
+  ipcMain.handle(IPC_CHANNELS.ask, (_ipcEvent, question: string) => {
+    if (!isAllowedToAsk()) return { ok: false, turnId: '', error: 'Sign in to Patchy first.' }
+    return runTurn({ question: String(question), recordAsTurn: true })
+  })
 
   ipcMain.handle(IPC_CHANNELS.getBuddyUpdate, () => getBuddyUpdate())
 
@@ -86,6 +92,7 @@ export function registerIpcHandlers(): void {
     // Give the window manager a moment to remove the layer so it isn't in the screenshot.
     await new Promise((resolve) => setTimeout(resolve, 150))
 
+    if (!isAllowedToAsk()) return
     const typedQuestion = String(question).trim()
     const finalQuestion = typedQuestion || (selectionOnScreen ? 'Explain what is in the area I selected.' : '')
     // Not awaited: the buddy shows the answer, the layer doesn't wait for it.
@@ -98,4 +105,18 @@ export function registerIpcHandlers(): void {
   )
 
   ipcMain.handle(IPC_CHANNELS.resetConversation, () => resetConversation())
+
+  ipcMain.handle(IPC_CHANNELS.getAccount, () => getAccountState())
+  ipcMain.handle(IPC_CHANNELS.signIn, (_ipcEvent, email: string, password: string) => signIn(email, password))
+  ipcMain.handle(IPC_CHANNELS.signUp, (_ipcEvent, email: string, password: string) => signUp(email, password))
+  ipcMain.handle(IPC_CHANNELS.signOut, () => signOut())
+  ipcMain.handle(IPC_CHANNELS.openWebsite, (_ipcEvent, path: string) => {
+    // Only pages of the Patchy website: the renderer can't make main open arbitrary URLs.
+    const page = new URL(String(path), `${patchySiteUrl}/`)
+    if (page.origin === new URL(patchySiteUrl).origin) void shell.openExternal(page.toString())
+  })
+  ipcMain.handle(IPC_CHANNELS.startBrowserSignIn, (_ipcEvent, mode: string) =>
+    startBrowserSignIn(mode === 'sign-up' ? 'sign-up' : 'sign-in')
+  )
+  ipcMain.handle(IPC_CHANNELS.cancelBrowserSignIn, () => cancelBrowserSignIn())
 }

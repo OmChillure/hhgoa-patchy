@@ -38,7 +38,16 @@ const patchyApi: PatchyApi = {
   respondToWorkflow: (workflowId, approve) => ipcRenderer.invoke(IPC_CHANNELS.respondToWorkflow, workflowId, approve),
 
   onNavigateDashboard: (listener) => subscribe(IPC_CHANNELS.navigateDashboard, listener),
-  resetConversation: () => ipcRenderer.invoke(IPC_CHANNELS.resetConversation)
+  resetConversation: () => ipcRenderer.invoke(IPC_CHANNELS.resetConversation),
+
+  getAccount: () => ipcRenderer.invoke(IPC_CHANNELS.getAccount),
+  onAccountChanged: (listener) => subscribe(IPC_CHANNELS.accountChanged, listener),
+  signIn: (email, password) => ipcRenderer.invoke(IPC_CHANNELS.signIn, email, password),
+  signUp: (email, password) => ipcRenderer.invoke(IPC_CHANNELS.signUp, email, password),
+  signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
+  openWebsite: (path) => ipcRenderer.invoke(IPC_CHANNELS.openWebsite, path),
+  startBrowserSignIn: (mode) => ipcRenderer.invoke(IPC_CHANNELS.startBrowserSignIn, mode),
+  cancelBrowserSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.cancelBrowserSignIn)
 }
 
 contextBridge.exposeInMainWorld('patchy', patchyApi)
