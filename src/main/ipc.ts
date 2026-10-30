@@ -6,14 +6,16 @@ import { getAccountState, isAllowedToAsk, signIn, signOut, signUp } from './acco
 import { cancelBrowserSignIn, startBrowserSignIn } from './account/browser-sign-in'
 import { patchySiteUrl } from './account/supabase-client'
 import { getAskPopupBounds, hideAskPopup, showAskPopup } from './ask-popup'
-import { getBuddyUpdate } from './buddy'
+import { getBuddyUpdate, setDoneButtonRect } from './buddy'
 import { listEvents, logError, logInfo, recordEvent } from './events'
+import { advanceGuide, isGuideRequest, startGuide } from './guide'
 import { detectDisplaySessionType } from './platform/session'
 import { openInTerminal } from './platform/terminal'
 import { detectProviders, getProvider } from './providers/registry'
 import { getSettings, updateSettings } from './settings'
 import { resetConversation, runTurn } from './turn'
 import { getVoiceStatus, transcribe } from './voice/speech-to-text'
+import { getDashboardWindow } from './windows'
 import { getPendingWorkflow, respondToWorkflow } from './workflow'
 
 const allowedLevels: PatchyEventLevel[] = ['debug', 'info', 'warn', 'error']
@@ -71,8 +73,14 @@ export function registerIpcHandlers(): void {
     runTurn({ question: 'Say hi and tell me you are ready, in under ten words.', providerId, recordAsTurn: false })
   )
 
-  ipcMain.handle(IPC_CHANNELS.ask, (_ipcEvent, question: string) => {
+  ipcMain.handle(IPC_CHANNELS.ask, async (_ipcEvent, question: string) => {
     if (!isAllowedToAsk()) return { ok: false, turnId: '', error: 'Sign in to Patchy first.' }
+    if (isGuideRequest(String(question))) {
+      // Guides point at the app being used, so get the dashboard out of the way first.
+      getDashboardWindow()?.minimize()
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      return startGuide(String(question))
+    }
     return runTurn({ question: String(question), recordAsTurn: true })
   })
 
@@ -97,7 +105,8 @@ export function registerIpcHandlers(): void {
     const typedQuestion = String(question).trim()
     const finalQuestion = typedQuestion || (selectionOnScreen ? 'Explain what is in the area I selected.' : '')
     // Not awaited: the buddy shows the answer, the layer doesn't wait for it.
-    void runTurn({ question: finalQuestion, recordAsTurn: true, includeScreenshot: true, selection: selectionOnScreen })
+    if (isGuideRequest(finalQuestion)) void startGuide(finalQuestion, selectionOnScreen)
+    else void runTurn({ question: finalQuestion, recordAsTurn: true, includeScreenshot: true, selection: selectionOnScreen })
   })
 
   ipcMain.handle(IPC_CHANNELS.getPendingWorkflow, () => getPendingWorkflow())
@@ -120,6 +129,17 @@ export function registerIpcHandlers(): void {
     startBrowserSignIn(mode === 'sign-up' ? 'sign-up' : 'sign-in')
   )
   ipcMain.handle(IPC_CHANNELS.cancelBrowserSignIn, () => cancelBrowserSignIn())
+
+  ipcMain.handle(IPC_CHANNELS.reportDoneButton, (_ipcEvent, rect: unknown) => {
+    const candidate = rect as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | null
+    const isSaneRect =
+      candidate !== null &&
+      [candidate.x, candidate.y, candidate.width, candidate.height].every((value) => typeof value === 'number' && Number.isFinite(value)) &&
+      (candidate.width as number) > 0 && (candidate.width as number) < 600 &&
+      (candidate.height as number) > 0 && (candidate.height as number) < 200
+    setDoneButtonRect(isSaneRect ? (candidate as { x: number; y: number; width: number; height: number }) : null)
+  })
+  ipcMain.handle(IPC_CHANNELS.guideNext, () => advanceGuide())
 
   ipcMain.handle(IPC_CHANNELS.getVoiceStatus, () => getVoiceStatus())
   ipcMain.handle(IPC_CHANNELS.transcribe, (_ipcEvent, wavAudio: unknown) => {

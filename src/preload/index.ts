@@ -51,7 +51,10 @@ const patchyApi: PatchyApi = {
 
   getVoiceStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getVoiceStatus),
   transcribe: (wavAudio) => ipcRenderer.invoke(IPC_CHANNELS.transcribe, wavAudio),
-  onAskPopupHotkey: (listener) => subscribe(IPC_CHANNELS.askPopupHotkey, listener)
+  onAskPopupHotkey: (listener) => subscribe(IPC_CHANNELS.askPopupHotkey, listener),
+
+  reportDoneButton: (rect) => ipcRenderer.invoke(IPC_CHANNELS.reportDoneButton, rect),
+  guideNext: () => ipcRenderer.invoke(IPC_CHANNELS.guideNext)
 }
 
 contextBridge.exposeInMainWorld('patchy', patchyApi)

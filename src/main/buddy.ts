@@ -1,5 +1,5 @@
 import { BrowserWindow, screen, type Rectangle } from 'electron'
-import type { BuddyMode, BuddyState, BuddyUpdate } from '../shared/buddy'
+import type { BuddyMode, BuddyState, BuddyUpdate, OverlayRect } from '../shared/buddy'
 import type { OverlayDrawing, OverlayPoint } from '../shared/drawing'
 import { IPC_CHANNELS } from '../shared/patchy-api'
 import { logInfo } from './events'
@@ -19,6 +19,12 @@ let lessonDisplayBounds: Rectangle | null = null
 
 let currentUpdate: BuddyUpdate = { state: 'idle', mode: 'follow', hidden: false }
 
+/** Guide mode's Done button, in overlay coordinates. The overlay is click-through except right over it. */
+let doneButtonRect: OverlayRect | null = null
+let overlayAcceptsClicks = false
+/** A little slack around the button so a click on its edge isn't lost to the app underneath. */
+const DONE_BUTTON_SLACK_PX = 6
+
 /** Wayland doesn't let apps read the global cursor, so the buddy docks in a corner there. */
 function detectBuddyMode(): BuddyMode {
   return detectDisplaySessionType() === 'wayland' ? 'docked' : 'follow'
@@ -32,12 +38,47 @@ function broadcastUpdate(): void {
   sendToOverlay(IPC_CHANNELS.buddyUpdate, currentUpdate)
 }
 
+function setOverlayAcceptsClicks(acceptsClicks: boolean): void {
+  if (acceptsClicks === overlayAcceptsClicks || !overlayWindow || overlayWindow.isDestroyed()) return
+  overlayAcceptsClicks = acceptsClicks
+  overlayWindow.setIgnoreMouseEvents(!acceptsClicks)
+}
+
+/**
+ * Linux can't forward mouse moves to a click-through window, so main (which reads the cursor anyway) switches the
+ * overlay to clickable only while the cursor is over the Done button; everywhere else clicks reach the apps below.
+ */
+function updateClickableArea(cursorInOverlay: { x: number; y: number }): void {
+  const rect = doneButtonRect
+  if (!rect) return setOverlayAcceptsClicks(false)
+  const slack = DONE_BUTTON_SLACK_PX
+  setOverlayAcceptsClicks(
+    cursorInOverlay.x >= rect.x - slack &&
+      cursorInOverlay.x <= rect.x + rect.width + slack &&
+      cursorInOverlay.y >= rect.y - slack &&
+      cursorInOverlay.y <= rect.y + rect.height + slack
+  )
+}
+
+/** The overlay reports where the Done button is (null when it's gone). */
+export function setDoneButtonRect(rect: OverlayRect | null): void {
+  doneButtonRect = rect
+  if (!rect) setOverlayAcceptsClicks(false)
+}
+
+/** Adds the Done button to the bubble now on screen (guide mode). */
+export function showDoneButton(): void {
+  currentUpdate = { ...currentUpdate, doneButton: true }
+  broadcastUpdate()
+}
+
 function pollCursor(): void {
   if (!overlayWindow || overlayWindow.isDestroyed() || currentUpdate.mode !== 'follow') return
 
   const cursorPoint = screen.getCursorScreenPoint()
   const cursorDisplay = screen.getDisplayNearestPoint(cursorPoint)
   const overlayBounds = lessonDisplayBounds ?? cursorDisplay.bounds
+  updateClickableArea({ x: cursorPoint.x - overlayBounds.x, y: cursorPoint.y - overlayBounds.y })
 
   // The overlay covers one display at a time; it jumps to whichever display the cursor is on,
   // except during a lesson, when the drawings must stay over the screen they describe.
@@ -127,7 +168,7 @@ export function setBuddyState(state: BuddyState, text?: string): void {
   if (backToIdleTimer) clearTimeout(backToIdleTimer)
   backToIdleTimer = null
 
-  currentUpdate = { ...currentUpdate, state, text: state === 'speaking' ? text : undefined }
+  currentUpdate = { ...currentUpdate, state, text: state === 'speaking' ? text : undefined, doneButton: undefined }
   // Back to idle means the answer is over: nothing stays drawn on screen.
   if (state === 'idle') {
     lessonDisplayBounds = null
@@ -166,7 +207,7 @@ export function showSelectionHighlight(displayBounds: Rectangle, selection: Rect
 export function showLessonStep(text: string, drawing: OverlayDrawing): void {
   if (backToIdleTimer) clearTimeout(backToIdleTimer)
   backToIdleTimer = null
-  currentUpdate = { ...currentUpdate, state: 'speaking', text, drawing }
+  currentUpdate = { ...currentUpdate, state: 'speaking', text, drawing, doneButton: undefined }
   broadcastUpdate()
 }
 

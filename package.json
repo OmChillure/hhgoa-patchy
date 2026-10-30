@@ -6,7 +6,7 @@
   "description": "A desktop AI buddy that sees your screen, talks, draws to teach, and opens the right tabs for you.",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev -- --ozone-platform=x11",
+    "dev": "electron-vite dev --watch -- --ozone-platform=x11",
     "build": "electron-vite build",
     "preview": "electron-vite preview -- --ozone-platform=x11",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",

@@ -17,7 +17,12 @@ export type BuddyUpdate = {
   hidden: boolean
   /** Shapes drawn so far in the current lesson. */
   drawing?: OverlayDrawing
+  /** Guide mode: the bubble shows a Done button that moves on to the next step. */
+  doneButton?: boolean
 }
+
+/** A rectangle in overlay CSS pixels (relative to the overlay window). */
+export type OverlayRect = { x: number; y: number; width: number; height: number }
 
 /** Cursor position relative to the overlay window's top-left corner. */
 export type BuddyCursorPosition = {

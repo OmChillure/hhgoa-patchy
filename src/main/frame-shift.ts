@@ -64,3 +64,21 @@ export function estimateShift(previous: Frame, next: Frame, mask: Uint8Array): S
   }
   return best
 }
+
+/** A pixel counts as changed when its gray level moved this much (ignores compression noise and caret blinks). */
+const CHANGED_PIXEL_DELTA = 40
+
+/**
+ * Share of unmasked pixels that clearly changed, without looking for a shift. Catches small but real changes the
+ * mean misses, like a menu or dropdown opening in one corner of an otherwise unchanged screen.
+ */
+export function changedFraction(previous: Frame, next: Frame, mask: Uint8Array): number {
+  let changed = 0
+  let count = 0
+  for (let pixel = 0; pixel < next.gray.length; pixel++) {
+    if (mask[pixel]) continue
+    count++
+    if (Math.abs(next.gray[pixel] - previous.gray[pixel]) > CHANGED_PIXEL_DELTA) changed++
+  }
+  return count > 0 ? changed / count : 0
+}

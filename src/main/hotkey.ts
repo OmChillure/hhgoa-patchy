@@ -2,6 +2,7 @@ import { app, globalShortcut } from 'electron'
 import { isAskPopupVisible, sendHotkeyToAskPopup, showAskPopup } from './ask-popup'
 import { getBuddyUpdate, setBuddyState } from './buddy'
 import { logInfo, logWarn } from './events'
+import { advanceGuide, isGuideWaitingForUser, stopGuide } from './guide'
 import { stopLesson } from './lesson'
 import { cancelCurrentTurn, isTurnInProgress } from './turn'
 import { cancelPendingWorkflow, getPendingWorkflow } from './workflow'
@@ -14,14 +15,24 @@ import { cancelPendingWorkflow, getPendingWorkflow } from './workflow'
 export const TALK_HOTKEY = 'Control+Space'
 export const TALK_HOTKEY_LABEL = process.platform === 'darwin' ? '⌃Space' : 'Ctrl+Space'
 
-/** Start when idle; otherwise stop whatever is happening (ask box, thinking, speaking, drawing, approval card). */
+/**
+ * Start when idle; otherwise stop whatever is happening (ask box, thinking, speaking, drawing, approval card).
+ * During a guide, while a step waits for the user, it means "next step" instead.
+ */
 function startOrStop(): void {
   if (isAskPopupVisible()) {
     sendHotkeyToAskPopup() // listening: write down what was said; otherwise the box closes itself
     return
   }
 
+  // Guide mode: a step is on screen and Patchy is waiting, so the key means "next step".
+  if (isGuideWaitingForUser()) {
+    advanceGuide()
+    return
+  }
+
   if (isTurnInProgress() || getBuddyUpdate().state !== 'idle' || getPendingWorkflow()) {
+    stopGuide()
     cancelCurrentTurn()
     cancelPendingWorkflow()
     stopLesson()

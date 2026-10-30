@@ -18,6 +18,18 @@ const MEMORY_TURN_COUNT = 6
 /** After this long without a question, the next one starts a fresh conversation. */
 const MEMORY_IDLE_RESET_MS = 15 * 60 * 1000
 
+/** Shape rules, shared with guide mode's prompt (guide.ts). */
+export const HOW_TO_DRAW = `How to draw (shapes):
+- Coordinates are pixels in the attached screenshot, origin top-left; the screenshot size is given with the question.
+- Look carefully and place shapes on the exact element you mean. Prefer generous shapes: circles and boxes a bit
+  larger than the target, highlights over whole regions, arrows pointing at a target from empty space.
+- kind: "circle" [center] + radius; "box" or "highlight" [top-left, bottom-right]; "arrow" [from, to];
+  "line" [from, to] (e.g. support/resistance, trend); "path" [p1, p2, ...] (trace a curve or move);
+  "label" [position] + text; "pointer" [position] moves your cursor there without drawing.
+- text: optional 1-3 word label shown next to the shape, else null. radius: null except for circles.
+- color: "violet" by default; "green" good/up/support, "red" bad/down/resistance/errors, "yellow" attention,
+  "blue" neutral info, "white" on dark backgrounds.`
+
 const PATCHY_SYSTEM_PROMPT = `You are Patchy, a friendly AI buddy that lives next to the user's mouse cursor on their computer.
 You help with whatever they're doing: explaining what's on screen, code, errors, charts, videos, apps, and everyday tasks.
 You can draw on the user's screen to teach, like a teacher at a whiteboard.
@@ -39,16 +51,7 @@ When to draw (steps):
   holds the whole answer in 1-4 sentences.
 - With steps, "say" is a one-sentence takeaway shown after the last step.
 
-How to draw (shapes):
-- Coordinates are pixels in the attached screenshot, origin top-left; the screenshot size is given with the question.
-- Look carefully and place shapes on the exact element you mean. Prefer generous shapes: circles and boxes a bit
-  larger than the target, highlights over whole regions, arrows pointing at a target from empty space.
-- kind: "circle" [center] + radius; "box" or "highlight" [top-left, bottom-right]; "arrow" [from, to];
-  "line" [from, to] (e.g. support/resistance, trend); "path" [p1, p2, ...] (trace a curve or move);
-  "label" [position] + text; "pointer" [position] moves your cursor there without drawing.
-- text: optional 1-3 word label shown next to the shape, else null. radius: null except for circles.
-- color: "violet" by default; "green" good/up/support, "red" bad/down/resistance/errors, "yellow" attention,
-  "blue" neutral info, "white" on dark backgrounds.
+${HOW_TO_DRAW}
 
 When to act (actions):
 - When the user asks you to do something (open, find, search, look up, plan, book, order, buy, compare, draft,
@@ -139,6 +142,14 @@ type RunTurnOptions = {
   includeScreenshot?: boolean
   /** A box the user drew on screen (desktop coordinates); the answer focuses on it. */
   selection?: Rectangle
+  /** Replaces Patchy's usual instructions (guide mode). */
+  systemPrompt?: string
+  /** Sends and remembers the recent conversation. Off for guide steps, which carry their own history. */
+  useConversationMemory?: boolean
+  /** What Conversations and the account history show instead of the full prompt text. */
+  questionForHistory?: string
+  /** Shows the answer instead of the usual lesson / speech bubble / approval card. */
+  onAnswer?: (reply: PatchyReply, capture: ScreenCapture | null) => void
 }
 
 /** Desktop coordinates -> screenshot pixel corners, clamped to the screenshot. */
@@ -207,7 +218,8 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
 
   // The model's coordinates (used for drawing later) refer to this pixel size.
   const today = new Date().toLocaleDateString('en-CA', { weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit' })
-  let userText = `${movesBuddy ? conversationContext() : ''}${question}\n\n[Today is ${today}.]`
+  const usesMemory = movesBuddy && options.useConversationMemory !== false
+  let userText = `${usesMemory ? conversationContext() : ''}${question}\n\n[Today is ${today}.]`
   if (capture) userText += `\n[A screenshot of the user's screen is attached: ${capture.width}x${capture.height} pixels.]`
 
   const selectionInScreenshot = capture && options.selection ? toScreenshotRect(options.selection, capture) : null
@@ -239,9 +251,10 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
       timeoutMs: TURN_TIMEOUT_MS
     })
     const durationMs = Date.now() - startedAt
+    const historyQuestion = options.questionForHistory ?? question
     const detail = {
       turnId,
-      question,
+      question: historyQuestion,
       reply: reply.say,
       providerId: provider.id,
       providerName: provider.name,
@@ -253,13 +266,15 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
     }
 
     if (options.recordAsTurn) {
-      recordEvent({ kind: 'turn', level: 'info', title: question.slice(0, 120), detail })
-      rememberTurn(question, reply)
+      recordEvent({ kind: 'turn', level: 'info', title: historyQuestion.slice(0, 120), detail })
+      if (usesMemory) rememberTurn(question, reply)
     } else {
       logInfo(`${provider.name} test passed in ${(durationMs / 1000).toFixed(1)}s`, detail)
     }
     if (movesBuddy && wasCancelled()) {
       logInfo('Answer arrived after you stopped Patchy, so it was not shown', { turnId })
+    } else if (movesBuddy && options.onAnswer) {
+      options.onAnswer(reply, capture)
     } else if (movesBuddy) {
       // Drawings only make sense over the screenshot they were made for.
       if (capture && reply.steps.length > 0) void playLesson(reply, capture)
@@ -269,10 +284,11 @@ export async function runTurn(options: RunTurnOptions): Promise<AskResult> {
     return { ok: true, turnId, say: reply.say, providerId: provider.id, providerName: provider.name, durationMs }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    const detail = { turnId, question, error: message, providerId: provider.id, providerName: provider.name, durationMs: Date.now() - startedAt }
+    const historyQuestion = options.questionForHistory ?? question
+    const detail = { turnId, question: historyQuestion, error: message, providerId: provider.id, providerName: provider.name, durationMs: Date.now() - startedAt }
 
     if (options.recordAsTurn) {
-      recordEvent({ kind: 'turn', level: 'error', title: question.slice(0, 120), detail })
+      recordEvent({ kind: 'turn', level: 'error', title: historyQuestion.slice(0, 120), detail })
     } else {
       logWarn(`${provider.name} test failed`, detail)
     }

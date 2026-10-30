@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import type { BuddyState, BuddyUpdate } from '../../../shared/buddy'
+import type { BuddyState, BuddyUpdate, OverlayRect } from '../../../shared/buddy'
 import { DrawingLayer } from './DrawingLayer'
 
 /** Where the buddy sits relative to the cursor tip: just below and to the right, like a companion. */
@@ -42,6 +42,8 @@ export function Overlay(): ReactElement {
   const buddyElementRef = useRef<HTMLDivElement>(null)
   const cursorTarget = useRef({ x: -100, y: -100 })
   const drawnPosition = useRef({ x: -100, y: -100 })
+  const doneButtonRef = useRef<HTMLButtonElement>(null)
+  const reportedDoneRect = useRef<OverlayRect | null>(null)
 
   useEffect(() => {
     latestUpdate.current = update
@@ -58,6 +60,23 @@ export function Overlay(): ReactElement {
       stopCursor()
     }
   }, [])
+
+  /**
+   * The overlay ignores the mouse, so main makes it clickable only while the cursor is over the Done button.
+   * The bubble eases around with the buddy, so its spot is re-sent whenever it moves.
+   */
+  function reportDoneButton(): void {
+    const button = doneButtonRef.current
+    const box = button?.getBoundingClientRect()
+    const rect = box && box.width > 0 ? { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) } : null
+    const previous = reportedDoneRect.current
+    const unchanged =
+      rect === previous ||
+      (rect && previous && rect.x === previous.x && rect.y === previous.y && rect.width === previous.width && rect.height === previous.height)
+    if (unchanged) return
+    reportedDoneRect.current = rect
+    void window.patchy.reportDoneButton(rect)
+  }
 
   // Every frame: pick where the buddy should be (lesson focus > cursor > docked corner), ease toward
   // it, and write straight to the DOM so 60fps movement never re-renders React.
@@ -87,6 +106,7 @@ export function Overlay(): ReactElement {
         element.dataset.side = drawn.x > window.innerWidth - BUBBLE_ROOM_PX ? 'left' : 'right'
         element.dataset.vertical = drawn.y > window.innerHeight - 200 ? 'up' : 'down'
       }
+      reportDoneButton()
       animationFrameId = requestAnimationFrame(step)
     }
 
@@ -111,6 +131,19 @@ export function Overlay(): ReactElement {
               group-data-[vertical=down]:top-2 group-data-[vertical=up]:bottom-2"
           >
             {update.text}
+            {update.doneButton && (
+              <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-zinc-100 pt-2.5">
+                <span className="text-[11px] text-zinc-400">or Ctrl+Space · Esc to stop</span>
+                <button
+                  ref={doneButtonRef}
+                  type="button"
+                  onClick={() => void window.patchy.guideNext()}
+                  className="cursor-pointer rounded-full bg-zinc-900 px-3.5 py-1 text-xs font-medium text-white shadow-sm transition-colors hover:bg-violet-600"
+                >
+                  Done ✓
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 import type { AccountResult, AccountState, BrowserSignInMode } from './account'
 import type { ActionRunResult, ActionWorkflow } from './actions'
-import type { BuddyCursorPosition, BuddyUpdate } from './buddy'
+import type { BuddyCursorPosition, BuddyUpdate, OverlayRect } from './buddy'
 import type { PatchyEvent, PatchyEventLevel } from './events'
 import type { AskResult, PatchySettings, ProviderId, ProviderStatus, TerminalPurpose } from './providers'
 import type { TranscribeResult, VoiceStatus } from './voice'
@@ -37,7 +37,9 @@ export const IPC_CHANNELS = {
   cancelBrowserSignIn: 'account:browser-sign-in-cancel',
   getVoiceStatus: 'voice:status',
   transcribe: 'voice:transcribe',
-  askPopupHotkey: 'popup:hotkey'
+  askPopupHotkey: 'popup:hotkey',
+  reportDoneButton: 'overlay:done-button',
+  guideNext: 'guide:next'
 } as const
 
 /** Dashboard tabs main can switch to (e.g. to show a plan). */
@@ -113,4 +115,10 @@ export type PatchyApi = {
   transcribe: (wavAudio: ArrayBuffer) => Promise<TranscribeResult>
   /** Ctrl+Space pressed while the ask box is open: send what was said, or close. */
   onAskPopupHotkey: (listener: () => void) => () => void
+
+  // Guide mode's Done button in the (click-through) buddy bubble
+  /** Where the Done button is now, or null when it's gone, so main can let clicks reach it. */
+  reportDoneButton: (rect: OverlayRect | null) => Promise<void>
+  /** "I did this step": Patchy looks at the screen again right away. */
+  guideNext: () => Promise<void>
 }

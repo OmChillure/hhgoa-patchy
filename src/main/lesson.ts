@@ -6,13 +6,14 @@ import {
   pinOverlayToDisplay,
   setBuddyState,
   setDrawingOffset,
+  showDoneButton,
   showLessonStep,
   speakingDurationMs
 } from './buddy'
 import type { ScreenCapture } from './capture'
 import { startDrawingTracker } from './drawing-tracker'
 import { logInfo } from './events'
-import type { PatchyReply, ReplyShape } from './reply-schema'
+import type { PatchyReply, ReplyShape, ReplyStep } from './reply-schema'
 
 const DEFAULT_CIRCLE_RADIUS = 40
 const MIN_CIRCLE_RADIUS = 14
@@ -21,6 +22,10 @@ const STOP_LESSON_KEY = 'Escape'
 /** Room the buddy and its speech bubble take up, masked out when tracking scrolling. */
 const BUDDY_AREA_WIDTH = 380
 const BUDDY_AREA_HEIGHT = 240
+/** Guide mode: an average frame difference this big means the user did something (a dialog or new page appeared)... */
+const GUIDE_CHANGE_THRESHOLD = 5
+/** ...or this share of pixels changed: a menu or dropdown opening. Hover highlights and typed text stay below it. */
+const GUIDE_CHANGED_PIXEL_SHARE = 0.004
 
 /** Bumped whenever a lesson starts or stops, so a running lesson notices it was replaced. */
 let lessonGeneration = 0
@@ -60,7 +65,17 @@ function paintedAreas(displayBounds: Rectangle): Rectangle[] {
   return areas
 }
 
-function startScrollTracking(displayBounds: Rectangle): void {
+function clearOnContentChange(): void {
+  logInfo('Screen changed under the drawings, so they were cleared')
+  stopLesson()
+  setBuddyState('idle')
+}
+
+function startScrollTracking(
+  displayBounds: Rectangle,
+  onContentChanged: () => void = clearOnContentChange,
+  sensitivity: { contentChangedThreshold?: number; changedPixelShare?: number } = {}
+): void {
   // Each capture on Wayland opens the system share picker, so drawings only follow scrolling elsewhere.
   if (getBuddyUpdate().mode !== 'follow') return
   stopScrollTracking = startDrawingTracker({
@@ -70,11 +85,8 @@ function startScrollTracking(displayBounds: Rectangle): void {
       scrollOffset = { x: scrollOffset.x + dx, y: scrollOffset.y + dy }
       setDrawingOffset({ ...scrollOffset })
     },
-    onContentChanged: () => {
-      logInfo('Screen changed under the drawings, so they were cleared')
-      stopLesson()
-      setBuddyState('idle')
-    }
+    onContentChanged,
+    ...sensitivity
   })
 }
 
@@ -147,6 +159,41 @@ function unregisterStopKey(): void {
   if (!stopKeyRegistered) return
   globalShortcut.unregister(STOP_LESSON_KEY)
   stopKeyRegistered = false
+}
+
+/** Changes whenever drawings are replaced or cleared (Esc, a new question, a new step). */
+export function getLessonGeneration(): number {
+  return lessonGeneration
+}
+
+/**
+ * Guide mode: shows one step and keeps it up until the user acts. Scrolling still moves the drawings; when the
+ * screen really changes (a click opened something), `onScreenChanged` runs once. Esc clears it like any lesson.
+ * Watching needs the follow mode's frame captures, so on Wayland only Ctrl+Space moves the guide on.
+ */
+export function showGuideStep(step: ReplyStep, capture: ScreenCapture, text: string, onScreenChanged: () => void): void {
+  stopLesson()
+  const generation = lessonGeneration
+  const mapping = mappingFor(capture)
+  pinOverlayToDisplay(capture.displayBounds)
+  registerStopKey()
+
+  const shapes = step.shapes.map((shape, shapeIndex) => toOverlayShape(shape, `guide-${generation}-${shapeIndex}`, mapping))
+  drawnShapes = shapes.filter((shape) => shape.kind !== 'pointer')
+  currentFocus = focusPointOf(shapes)
+  showLessonStep(text, { shapes: drawnShapes, focus: currentFocus, offset: { ...scrollOffset } })
+  showDoneButton()
+
+  startScrollTracking(
+    capture.displayBounds,
+    () => {
+      if (generation !== lessonGeneration) return
+      stopScrollTracking?.()
+      stopScrollTracking = null
+      onScreenChanged()
+    },
+    { contentChangedThreshold: GUIDE_CHANGE_THRESHOLD, changedPixelShare: GUIDE_CHANGED_PIXEL_SHARE }
+  )
 }
 
 /** Clears any drawings and cancels a lesson that's still playing. */

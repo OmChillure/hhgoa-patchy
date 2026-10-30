@@ -1,5 +1,5 @@
 import { desktopCapturer, screen, type Rectangle } from 'electron'
-import { buildMask, estimateShift, type Frame } from './frame-shift'
+import { buildMask, changedFraction, estimateShift, type Frame } from './frame-shift'
 
 /**
  * Keeps drawings attached to the content under them. While a lesson is on screen it grabs a tiny grayscale
@@ -24,9 +24,14 @@ export type DrawingTrackerOptions = {
   /** The content moved by this much, in overlay px. */
   onShift: (dx: number, dy: number) => void
   onContentChanged: () => void
+  /** Average difference that counts as "changed". Defaults to the content being replaced (another tab or app). */
+  contentChangedThreshold?: number
+  /** Also report a change when this share of pixels clearly changed (e.g. 0.004 catches a menu opening). Off by default. */
+  changedPixelShare?: number
 }
 
-async function captureFrame(displayBounds: Rectangle): Promise<Frame | null> {
+/** A small grayscale frame of the display (about 320 px wide): cheap enough to take several times a second. */
+export async function captureFrame(displayBounds: Rectangle): Promise<Frame | null> {
   const frameHeight = Math.round((FRAME_WIDTH * displayBounds.height) / displayBounds.width)
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: FRAME_WIDTH, height: frameHeight } })
   const display = screen.getDisplayMatching(displayBounds)
@@ -65,7 +70,10 @@ export function startDrawingTracker(options: DrawingTrackerOptions): () => void 
 
         if (isClearShift) {
           options.onShift(estimate.dx * scale, estimate.dy * scale)
-        } else if (estimate.difference > CONTENT_CHANGED_THRESHOLD) {
+        } else if (
+          estimate.difference > (options.contentChangedThreshold ?? CONTENT_CHANGED_THRESHOLD) ||
+          (options.changedPixelShare !== undefined && changedFraction(previousFrame, frame, mask) > options.changedPixelShare)
+        ) {
           options.onContentChanged()
           return // the caller stops the tracker
         }
