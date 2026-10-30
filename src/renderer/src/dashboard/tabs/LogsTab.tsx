@@ -27,14 +27,14 @@ export function LogsTab({ events }: { events: PatchyEvent[] }): ReactElement {
   return (
     <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex rounded-lg border border-zinc-200 p-0.5">
+        <div className="flex rounded-full border border-line p-0.5">
           {levelFilters.map((filter) => (
             <button
               key={filter.value}
               type="button"
               onClick={() => setLevelFilter(filter.value)}
-              className={`cursor-pointer rounded-md px-3 py-1 text-sm transition-colors ${
-                levelFilter === filter.value ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:bg-zinc-100'
+              className={`cursor-pointer rounded-full px-3 py-1 text-sm transition-colors ${
+                levelFilter === filter.value ? 'bg-white font-medium text-black' : 'text-zinc-400 hover:bg-white/[0.08]'
               }`}
             >
               {filter.label}
@@ -46,14 +46,14 @@ export function LogsTab({ events }: { events: PatchyEvent[] }): ReactElement {
           value={searchText}
           onChange={(inputEvent) => setSearchText(inputEvent.target.value)}
           placeholder="Search logs"
-          className="h-9 w-64 rounded-lg border border-zinc-200 px-3 text-sm outline-none placeholder:text-zinc-400 focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
+          className="h-9 w-64 rounded-lg border border-line px-3 text-sm outline-none bg-white/[0.03] text-white placeholder:text-zinc-500 focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/20"
         />
-        <span className="ml-auto text-sm text-zinc-400">{visibleEvents.length} events</span>
+        <span className="ml-auto text-sm text-zinc-500">{visibleEvents.length} events</span>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-zinc-200">
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-line">
         {visibleEvents.length === 0 ? (
-          <p className="p-8 text-center text-sm text-zinc-400">No events match.</p>
+          <p className="p-8 text-center text-sm text-zinc-500">No events match.</p>
         ) : (
           <ul>
             {visibleEvents.map((event) => (

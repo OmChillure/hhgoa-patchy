@@ -6,7 +6,7 @@ function StatusBadge({ isGood, goodLabel, badLabel }: { isGood: boolean; goodLab
   return (
     <span
       className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-        isGood ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500'
+        isGood ? 'bg-emerald-500/10 text-emerald-300' : 'bg-white/[0.06] text-zinc-500'
       }`}
     >
       {isGood ? goodLabel : badLabel}
@@ -40,13 +40,13 @@ function ProviderCard({ provider, isActive, onUse, onOpenTerminal }: ProviderCar
   const terminalCommand = terminalPurpose === 'install' ? provider.installCommand : provider.loginCommand
 
   return (
-    <div className={`flex flex-col rounded-2xl border p-5 ${isActive ? 'border-violet-300 ring-2 ring-violet-100' : 'border-zinc-200'}`}>
+    <div className={`flex flex-col rounded-2xl border bg-panel p-5 ${isActive ? 'border-blue-500/50 ring-2 ring-blue-500/20' : 'border-line'}`}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="font-semibold">{provider.name}</h3>
-          <p className="text-xs text-zinc-400">{provider.vendor}</p>
+          <h3 className="font-medium text-white">{provider.name}</h3>
+          <p className="text-xs text-zinc-500">{provider.vendor}</p>
         </div>
-        {isActive && <span className="rounded-full bg-violet-600 px-2 py-0.5 text-xs font-medium text-white">Active</span>}
+        {isActive && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">Active</span>}
       </div>
 
       <div className="mt-4 flex flex-wrap gap-1.5">
@@ -55,20 +55,20 @@ function ProviderCard({ provider, isActive, onUse, onOpenTerminal }: ProviderCar
         <StatusBadge isGood={provider.supportsImages} goodLabel="Sees your screen" badLabel="Text only" />
       </div>
 
-      {provider.account && <p className="mt-3 truncate text-sm text-zinc-600">{provider.account}</p>}
-      {provider.problem && <p className="mt-3 text-xs text-rose-600">{provider.problem}</p>}
+      {provider.account && <p className="mt-3 truncate text-sm text-zinc-400">{provider.account}</p>}
+      {provider.problem && <p className="mt-3 text-xs text-rose-300">{provider.problem}</p>}
 
       {terminalPurpose && (
         <div className="mt-4">
           <p className="text-xs text-zinc-500">Patchy will open a terminal and run:</p>
-          <code className="mt-1 block overflow-x-auto rounded-lg bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-700">
+          <code className="mt-1 block overflow-x-auto rounded-lg bg-white/[0.04] px-3 py-2 font-mono text-xs text-zinc-300">
             {terminalCommand}
           </code>
         </div>
       )}
 
       {testResult && (
-        <p className={`mt-4 rounded-lg px-3 py-2 text-sm ${testResult.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>
+        <p className={`mt-4 rounded-lg px-3 py-2 text-sm ${testResult.ok ? 'bg-emerald-500/10 text-emerald-200' : 'bg-rose-500/10 text-rose-300'}`}>
           {testResult.ok ? `“${testResult.say}” (${(testResult.durationMs / 1000).toFixed(1)}s)` : testResult.error}
         </p>
       )}
@@ -78,7 +78,7 @@ function ProviderCard({ provider, isActive, onUse, onOpenTerminal }: ProviderCar
           <button
             type="button"
             onClick={() => onOpenTerminal(terminalPurpose)}
-            className="cursor-pointer rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700"
+            className="cursor-pointer rounded-full bg-white px-4 py-1.5 text-sm font-medium text-black transition hover:bg-zinc-200"
           >
             {terminalPurpose === 'install' ? 'Install' : 'Log in'}
           </button>
@@ -87,7 +87,7 @@ function ProviderCard({ provider, isActive, onUse, onOpenTerminal }: ProviderCar
           <button
             type="button"
             onClick={onUse}
-            className="cursor-pointer rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700"
+            className="cursor-pointer rounded-full bg-white px-4 py-1.5 text-sm font-medium text-black transition hover:bg-zinc-200"
           >
             Use {provider.name}
           </button>
@@ -97,7 +97,7 @@ function ProviderCard({ provider, isActive, onUse, onOpenTerminal }: ProviderCar
             type="button"
             onClick={() => void runTest()}
             disabled={isTesting}
-            className="cursor-pointer rounded-lg border border-zinc-200 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50 disabled:cursor-wait disabled:opacity-60"
+            className="cursor-pointer rounded-full border border-white/15 px-4 py-1.5 text-sm text-zinc-300 hover:bg-white/[0.06] disabled:cursor-wait disabled:opacity-60"
           >
             {isTesting ? 'Testing…' : 'Test'}
           </button>
@@ -123,7 +123,7 @@ export function ProvidersTab(): ReactElement {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-4">
-        <p className="max-w-2xl text-sm text-zinc-600">
+        <p className="max-w-2xl text-sm text-zinc-400">
           Patchy uses the AI you already pay for. It runs the official CLI you're logged into and never reads your login
           tokens. After installing or logging in from the terminal, click Refresh.
         </p>
@@ -131,16 +131,16 @@ export function ProvidersTab(): ReactElement {
           type="button"
           onClick={() => void refresh()}
           disabled={isRefreshing}
-          className="ml-auto shrink-0 cursor-pointer rounded-lg border border-zinc-200 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50 disabled:cursor-wait disabled:opacity-60"
+          className="ml-auto shrink-0 cursor-pointer rounded-full border border-white/15 px-4 py-1.5 text-sm text-zinc-300 hover:bg-white/[0.06] disabled:cursor-wait disabled:opacity-60"
         >
           {isRefreshing ? 'Checking…' : 'Refresh'}
         </button>
       </div>
 
-      {terminalError && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{terminalError}</p>}
+      {terminalError && <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-300">{terminalError}</p>}
 
       {!providers ? (
-        <p className="text-sm text-zinc-400">Looking for Claude Code, Codex and Grok…</p>
+        <p className="text-sm text-zinc-500">Looking for Claude Code, Codex and Grok…</p>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {providers.map((provider) => (
