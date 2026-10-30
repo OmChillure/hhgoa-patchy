@@ -10,3 +10,4 @@ if (existsSync('website/dist')) {
   cpSync('website/dist', 'dist', { recursive: true })
   console.log('Successfully copied website/dist to root dist/')
 }
+
