@@ -2,8 +2,8 @@ import { execSync } from 'node:child_process'
 import { existsSync, cpSync, mkdirSync } from 'node:fs'
 
 console.log('Building Patchy website...')
-execSync('npm --prefix website install', { stdio: 'inherit' })
-execSync('npm --prefix website run build', { stdio: 'inherit' })
+execSync('npm --prefix website install', { stdio: 'inherit', shell: true })
+execSync('npm --prefix website run build', { stdio: 'inherit', shell: true })
 
 if (existsSync('website/dist')) {
   mkdirSync('dist', { recursive: true })
