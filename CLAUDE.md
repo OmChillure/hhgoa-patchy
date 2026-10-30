@@ -23,8 +23,11 @@ Every feature must work on Linux (X11) before Windows/macOS work starts; keep pl
 ## Stack
 
 - **Electron** built with **electron-vite**: TypeScript everywhere, Vite for the renderer.
-- **React + Tailwind CSS v4** (`@tailwindcss/vite`) for the UI. **Light theme**: white backgrounds, zinc text,
-  one accent color (violet). Clean, lots of whitespace, rounded-xl cards, subtle borders/shadows.
+- **React + Tailwind CSS v4** (`@tailwindcss/vite`) for the UI. **Dark theme matching the website**: near-black
+  `ink` background, `panel` cards, hairline `line` borders, zinc text, one accent color (blue), white pill buttons
+  for main actions, light-weight headings, Inter (bundled, `@fontsource-variable/inter`). Tokens live in
+  `src/renderer/src/theme.css` (mirrors `website/src/index.css`); the bar-wall glow is `dashboard/BarWall.tsx`.
+  The buddy itself stays violet.
 - **Providers** run as child processes (`child_process.spawn`) from the main process. See "Providers".
 - **Voice:** Wispr Flow API for speech-to-text (ElevenLabs Scribe as fallback), ElevenLabs or the OS voice for
   text-to-speech. See "Voice".
@@ -44,6 +47,7 @@ src/main/
   capture.ts            screenshot via desktopCapturer (buddy hidden during capture), JPEG + thumbnail
   events.ts             event log: in-memory list + events.jsonl in userData, broadcasts to the dashboard
   turn.ts               one Patchy turn: question + screenshot -> provider -> parsed reply -> speak/draw/actions
+  guide.ts              guide mode ("guide me" / "help me"): one step at a time, waits for the user, then looks again
   reply-schema.ts       JSON schema + TypeScript types for the provider reply
   ipc.ts                all ipcMain handlers
   settings.ts           settings.json in userData (active provider, ...)
@@ -70,11 +74,13 @@ src/main/
   actions/
     run-action.ts       runs one action: open_url / web_search / site_search (browser), show_plan, copy_text
     site-search.ts      site id or domain + query -> search URL (built-in list; FEATURES.md #1 improves it)
+  env-file.ts           secret keys read at runtime (process env, then .env in dev); never VITE_*
   voice/
-    types.ts            SpeechToText and TextToSpeech interfaces
-    stt-wispr.ts        Wispr Flow API (primary)
-    stt-elevenlabs.ts   ElevenLabs Scribe (fallback)
-    tts.ts              ElevenLabs voice, falls back to the OS voice
+    types.ts            SpeechToText interface
+    speech-to-text.ts   picks Wispr then Groq, validates audio, logs which one heard you
+    stt-wispr.ts        Wispr Flow REST API v2 (primary)
+    stt-groq.ts         Groq Whisper large-v3-turbo (fallback)
+    tts.ts              (not built yet) ElevenLabs voice, falls back to the OS voice
   payments/
     license.ts          Dodo Payments license activate/validate, caches Pro status
     plan.ts             free vs Pro limits
@@ -187,6 +193,37 @@ CLI providers can't call custom tools, so every provider returns one JSON object
 - Videos: drawings are static, so Patchy asks the user to pause the video first.
 - Trading: Patchy explains what's on the chart for learning; it does not give buy/sell advice.
 
+## Guide mode (built)
+
+- A how-to-do-something question starts a guide instead of a one-off answer (ask box, voice, or Home tab):
+  "guide me / help me / walk me through / show me how …", or "how do I / how to / explain how to" + a task verb
+  (create, book, order, set up, install, sign up, …). "How do I read this chart" or "explain this" stay normal
+  drawn answers (`isGuideRequest` in guide.ts).
+- Loop (`guide.ts`): fresh screenshot + goal + steps given so far -> the AI returns **one** step (instruction +
+  arrow/box on the exact element) -> `lesson.showGuideStep` keeps it on screen -> when the screen changes, Patchy
+  waits 0.6 s and looks again (the screen is checked 5x a second). "Changed" = the drawing tracker's mean difference > 5 (dialog, new page) **or** > 0.4% of
+  pixels clearly changed (`frame-shift.changedFraction`: a menu or dropdown opening); hover highlights (~0.1%) and
+  typing (~0.03%) stay below it. If two looks in a row return the same step (a video or live chart keeps changing the
+  screen), it stops watching and waits for Ctrl+Space. Works on any site: the prompt pairs typing with the next
+  visible click ("Type my-app, then click Create repository") or ends with "Then press Ctrl+Space".
+- Staying current: a tiny frame is taken before each AI call and again when the answer arrives; if the screen moved
+  on meanwhile (same 0.4% test), the answer is dropped and Patchy looks again (max 2 per step), so the step shown
+  always matches the screen now. Only a `DONE:` reply ends the guide: a step with nothing to point at ("switch back
+  to your browser") keeps it alive. Speed: each look is one AI call, ~7-13 s with Claude Code; Haiku was tested and
+  was slower and pointed at the wrong field, so guide steps use the default model. When the goal
+  is reached the reply's `say` starts with `DONE:` and `steps` is [] (providers share one reply schema, so it's a
+  marker, not a field). Each step runs through `runTurn` with the guide prompt, so it's recorded like any question.
+- Every step bubble has a **Done ✓** button (= next step now). The overlay stays click-through: it reports the
+  button's rect (`overlay:done-button`) and main, which polls the cursor anyway, turns mouse events on only while
+  the cursor is over it (`buddy.updateClickableArea`; Linux can't forward mouse moves to click-through windows).
+  Step bubbles never time out; only normal answers and the final DONE message close on their own.
+- Keys: **Ctrl+Space** while a step is shown = next step now (typing steps don't change the screen enough);
+  Ctrl+Space while thinking or **Esc** = stop. Limits: 20 steps, 5 minutes idle. On Wayland (docked mode) there is
+  no screen watching, so the user presses Ctrl+Space after each step.
+- Patchy only points: the user does every click and keystroke, and it never asks for passwords to be read out.
+- Checked with Claude Code (2026-10-30): first step put a box exactly on the target button (3.4 s); on github.com/new
+  after "Click New", step 2 boxed the Repository name field (4.0 s); a finished goal came back as `DONE:` (2.4 s).
+
 ## Actions (general workflows)
 
 - **No third-party APIs.** Patchy opens normal browser tabs with searches pre-filled, then uses screen reading to
@@ -217,8 +254,18 @@ CLI providers can't call custom tools, so every provider returns one JSON object
   3. No key: typed input only.
 - Text-to-speech behind `TextToSpeech`: ElevenLabs voice if a key is set, otherwise the OS voice
   (`speechSynthesis`; on Linux this needs `speech-dispatcher`, log a warning if no voices are found).
-- Mic capture happens in the overlay renderer (`getUserMedia` + `MediaRecorder`); audio is sent to main over IPC,
-  main calls the provider. Keys never reach the renderer.
+- **Built (speech-to-text, dictation):** the ask box has a mic button and a Send button. Mic starts listening; mic,
+  Enter or Ctrl+Space stops and **writes what was said into the box** (added after existing text) so it can be
+  edited; Send or Enter then asks. Esc cancels listening. The mic never starts by itself. Mic capture is in the ask box renderer
+  (`renderer/src/voice/useMicRecorder.ts`), converted to 16 kHz mono PCM16 WAV (`voice/to-wav.ts`), sent to main
+  over IPC; `main/voice/speech-to-text.ts` tries Wispr then Groq. Keys never reach the renderer.
+- Keys come from `WISPR_API_KEY` / `GROQ_API_KEY`, read at runtime by `main/env-file.ts` (process env, then
+  the project `.env` in dev). Never give them a `VITE_` prefix: those get baked into the bundle.
+- Wispr endpoint (checked against api-docs.wisprflow.ai, 2026-10-30): `POST https://platform-api.wisprflow.ai/api/v1/dash/api`,
+  Bearer key, JSON `{ audio: base64 WAV, language: ['en'], context: { app: { type: 'ai' } } }` -> `{ text }`.
+  Groq: `POST https://api.groq.com/openai/v1/audio/transcriptions`, Bearer key, multipart `file` +
+  `model=whisper-large-v3-turbo` -> `{ text }`. Don't use the Wispr desktop app's login instead of an API key: that
+  means reading another app's tokens (see Providers rule) and Wispr has no Linux app anyway.
 
 ## Payments (Dodo Payments)
 
@@ -321,7 +368,7 @@ Windows, payments (show the Plan tab with a test checkout only), hotkey (use the
 
 ```bash
 npm install
-npm run dev         # app with hot reload
+npm run dev         # app with hot reload; --watch also restarts it when main/preload code changes
 npm run typecheck   # main/preload and renderer projects
 npm run build       # production bundle in out/
 ```
