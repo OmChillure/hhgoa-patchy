@@ -4,21 +4,40 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { logWarn } from '../events'
 
+function sanitizeUrl(raw: string): string {
+  if (!raw) return ''
+  const trimmed = raw.trim()
+  const match = trimmed.match(/https?:\/\/[^\s"'()]+/i)
+  if (match) {
+    return match[0].replace(/\/+$/, '')
+  }
+  return trimmed.replace(/\/+$/, '')
+}
+
+function sanitizeKey(raw: string): string {
+  if (!raw) return ''
+  const token = raw.trim().replace(/^["']|["']$/g, '').split(/\s+/)[0]
+  return token || ''
+}
+
 // Values from .env are baked in at build time; the process env lets a packaged build be pointed elsewhere.
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL || ''
+const rawSupabaseUrl = import.meta.env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL || ''
+const supabaseUrl = sanitizeUrl(rawSupabaseUrl)
+
 // Newer Supabase projects call this the "publishable key"; older ones the "anon key". Either works.
-const supabaseAnonKey =
+const rawSupabaseAnonKey =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY ||
   ''
+const supabaseAnonKey = sanitizeKey(rawSupabaseAnonKey)
 
-export const patchySiteUrl = (
+export const patchySiteUrl = sanitizeUrl(
   import.meta.env.VITE_PATCHY_SITE_URL ||
   process.env.VITE_PATCHY_SITE_URL ||
   'http://localhost:3000'
-).replace(/\/+$/, '')
+)
 
 let client: SupabaseClient | null = null
 let warnedAboutPlainTextStorage = false

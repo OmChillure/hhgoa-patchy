@@ -1,8 +1,26 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL ?? ''
+function sanitizeUrl(raw: string): string {
+  if (!raw) return ''
+  const trimmed = raw.trim()
+  const match = trimmed.match(/https?:\/\/[^\s"'()]+/i)
+  if (match) {
+    return match[0].replace(/\/+$/, '')
+  }
+  return trimmed.replace(/\/+$/, '')
+}
+
+function sanitizeKey(raw: string): string {
+  if (!raw) return ''
+  const token = raw.trim().replace(/^["']|["']$/g, '').split(/\s+/)[0]
+  return token || ''
+}
+
+const supabaseUrl = sanitizeUrl(import.meta.env.VITE_SUPABASE_URL ?? '')
 // Newer Supabase projects call this the "publishable key"; older ones the "anon key". Either works.
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+const supabaseAnonKey = sanitizeKey(
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+)
 
 export const isSupabaseConfigured = supabaseUrl !== '' && supabaseAnonKey !== ''
 
