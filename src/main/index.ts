@@ -8,7 +8,7 @@ import { registerHotkeys } from './hotkey'
 import { registerIpcHandlers } from './ipc'
 import { detectDisplaySessionType } from './platform/session'
 import { findSchemeUrl, registerUrlScheme } from './platform/url-scheme'
-import { detectProviders } from './providers/registry'
+import { coolDownProviders, detectProviders } from './providers/registry'
 import { createTray } from './tray'
 import { showDashboard } from './windows'
 
@@ -71,7 +71,10 @@ async function startPatchy(): Promise<void> {
   void detectProviders() // warm the cache so the first question doesn't wait for detection
 }
 
-app.on('before-quit', () => destroyBuddyOverlay())
+app.on('before-quit', () => {
+  destroyBuddyOverlay()
+  coolDownProviders()
+})
 
 // Patchy keeps running in the tray when every window is closed.
 app.on('window-all-closed', () => {})

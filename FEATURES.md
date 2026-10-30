@@ -4,17 +4,14 @@ Each feature below can be built **on its own, in parallel**, without waiting for
 providers). Pick one, put your name next to it, and work on a branch. The core team wires finished pieces in.
 
 Already working: tray app, dashboard tabs, AI answers through your own Claude Code / Codex / Grok login,
-purple buddy cursor, screenshots, select-an-area questions, step-by-step drawing on screen, Ctrl+Space to
-start/stop, follow-up questions (memory), and general action workflows (open sites, search any site, show a plan,
-copy text) with an approval card.
+purple buddy cursor, screenshots, step-by-step drawing on screen, Ctrl+Space to start/stop.
 Read [CLAUDE.md](CLAUDE.md) for the full picture and how to run the app (`npm install`, `npm run dev`).
 
 ## Ground rules
 
 - **Branch per feature:** `feature/<short-name>`. Small commits, conventional messages (`feat: ...`, `fix: ...`).
 - **Don't edit the core files** (others are changing them): `src/main/buddy.ts`, `lesson.ts`, `turn.ts`,
-  `capture.ts`, `workflow.ts`, `src/main/providers/*`, `src/renderer/src/overlay/*`. (Feature 1 owns
-  `src/main/actions/site-search.ts`.) If you need something from them,
+  `capture.ts`, `src/main/providers/*`, `src/renderer/src/overlay/*`. If you need something from them,
   write it down in your PR instead.
 - **Shared files** (`src/shared/patchy-api.ts`, `src/preload/index.ts`, `src/main/ipc.ts`): add new entries at
   the end only, so merges stay easy.
@@ -27,9 +24,9 @@ Read [CLAUDE.md](CLAUDE.md) for the full picture and how to run the app (`npm in
 
 | # | Feature | Size | Needs | Owner |
 |---|---|---|---|---|
-| 1 | Site registry: better pre-filled search links | S | nothing | |
-| 2 | Plan view (itineraries, checklists) | S | nothing | |
-| 3 | Actions tab (history, reopen, approve) | M | nothing | |
+| 1 | Site registry: pre-filled search links | S | nothing | |
+| 2 | Itinerary view | S | nothing | |
+| 3 | Actions tab with approve / reject | M | nothing | |
 | 4 | Speech-to-text module (Wispr Flow + ElevenLabs) | M | API keys | |
 | 5 | Text-to-speech module | S | ElevenLabs key (optional) | |
 | 6 | Mic recorder | S | nothing | |
@@ -47,53 +44,61 @@ S = a few hours, M = half a day.
 
 ## 1. Site registry: pre-filled search links
 
-Actions are general: the model returns `site_search` actions like `{ site: "swiggy", query: "biryani" }` or
-`{ site: "google_flights", query: "Flights from Pune to Goa on 31 October 2026, returning 2 November" }`, and
-Patchy turns them into URLs. A small built-in version exists in `src/main/actions/site-search.ts`; most travel
-sites currently fall back to a Google search limited to that site. Make it better.
+Patchy opens browser tabs with searches already filled in (no third-party APIs). The model only returns a
+structured search; this module turns it into a URL.
 
-- **Edit:** `src/main/actions/site-search.ts` (pure functions, no Electron imports). Keep the exports:
+- **Create:** `src/main/actions/site-urls.ts` (pure functions, no Electron imports).
+- **Contract:**
   ```ts
-  export const KNOWN_SITE_IDS: string[]          // shown to the model in the system prompt
-  export function siteLabel(site?: string): string
-  export function buildSiteSearchUrl(site: string | undefined, query: string): string
+  export type SiteSearch =
+    | { site: 'swiggy' | 'zomato'; query: string; city?: string }
+    | { site: 'google_flights' | 'skyscanner' | 'ixigo_trains' | 'redbus'; from: string; to: string; date: string; passengers?: number }
+    | { site: 'booking' | 'makemytrip_hotels'; city: string; checkIn: string; checkOut: string; guests?: number }
+
+  export type SiteInfo = { id: SiteSearch['site']; label: string; category: 'food' | 'flights' | 'trains' | 'buses' | 'hotels' }
+
+  export const SITES: SiteInfo[]
+  /** Returns a URL that opens the site's results page, or the site's home page if it has no usable search link. */
+  export function buildSearchUrl(search: SiteSearch): { url: string; prefilled: boolean }
   ```
-- **Goal:** for each site, open the real results page with as much pre-filled as possible. The query is natural
-  language, so parse what you need (from/to cities, dates, guests) with simple patterns; fall back to the site's
-  own search box or Google `site:` search when parsing fails. Priority sites: skyscanner, ixigo_trains, redbus,
-  makemytrip, zomato, bookmyshow, plus anything you think people will ask for (myntra, bigbasket, zepto…).
-- **Done when:** every site id opens the right page in a desktop browser (test by hand, note the date tested next
-  to each builder), with a small table in your PR of example query → URL. Also check whether Swiggy/Zomato
-  ordering works on desktop web or pushes to the phone app.
+- **Done when:** every site in the table opens the right results page in a desktop browser (test by hand,
+  note the date you tested in a comment next to each builder). Dates are `YYYY-MM-DD` in, converted to whatever
+  each site wants. Cities/stations: keep a small lookup for common Indian cities (e.g. Pune → PNQ, Goa → GOI,
+  Mumbai → BOM; railway codes for ixigo).
+- **Also check:** does ordering work on Swiggy/Zomato web on desktop, or do they push to the phone app? Write
+  the answer in your PR.
 
-## 2. Plan view (itineraries, checklists, schedules)
+## 2. Itinerary view
 
-`show_plan` actions carry a plan; a basic version renders in the Conversations tab (`PlanView` in
-`src/renderer/src/dashboard/tabs/ConversationsTab.tsx`).
-
-- **Create:** `src/renderer/src/dashboard/PlanCard.tsx` and swap it in for `PlanView`.
-- **Contract (props):** `Plan` from `src/shared/actions.ts`:
+- **Create:** `src/renderer/src/dashboard/ItineraryCard.tsx`.
+- **Contract (props):**
   ```ts
-  type Plan = { title: string; sections: { heading: string; items: string[] }[] }
+  type Itinerary = {
+    title: string                        // "Goa, 3 days"
+    days: { day: number; date?: string; items: { time?: string; text: string; link?: string }[] }[]
+  }
   ```
-- **Done when:** it looks great for a 3-day itinerary, a packing checklist (checkboxes, remembered while the
-  app runs) and a weekly study plan; has a "Copy as text" button; handles 1 to 14 sections.
+- **Done when:** it looks good with mock data (a 3-day trip), links open in the browser
+  (`<a target="_blank">` already opens externally), and it handles 1 to 7 days. Add a dev-only preview
+  (e.g. render it in the Home tab behind a `?preview=itinerary` check, or a story file) so it can be reviewed.
 
-## 3. Actions tab
+## 3. Actions tab with approve / reject
 
-Every action is recorded as events (`kind: 'action'`) once per status change: `proposed` → `approved` → `done`
-/ `failed`, or `rejected`. Approval itself already works on the floating "Patchy wants to" card.
+Everything Patchy proposes or does shows up here. Things that touch the outside world (opening tabs) wait for
+Approve.
 
 - **Build:** replace the placeholder in `App.tsx` with `src/renderer/src/dashboard/tabs/ActionsTab.tsx`.
-- **Data:** `useEvents()` filtered to `kind === 'action'`. `detail` has:
+- **Data:** action events from `useEvents()` with `kind: 'action'` (type `PatchyEvent` in
+  `src/shared/events.ts`). `status` is `proposed | approved | done | failed | rejected`. Assume
+  `detail` looks like:
   ```ts
-  { workflowId: string; request: string; actionId: string; type: ActionType; title: string;
-    url?: string; query?: string; site?: string; plan?: Plan; text?: string; message?: string /* result */ }
+  { actionId: string; type: 'open_tabs' | 'show_itinerary'; reason: string; searches?: SiteSearch[]; itinerary?: Itinerary }
   ```
-  Group by `workflowId` (one card per request), show each action's latest status, newest first.
-- **Also:** "Open again" for done URL actions (an `actions:reopen(url)` IPC at the end of the shared files that
-  calls `shell.openExternal` for http(s) URLs only), and "Approve / Cancel" buttons for a workflow that's still
-  `proposed` (use `window.patchy.respondToWorkflow`).
+- **Add IPC (end of the shared files):** `actions:respond` with `(actionId: string, approve: boolean)`.
+  In `ipc.ts`, for now just record a follow-up event with the new status; the core team hooks up the real effect.
+- **Done when:** proposed actions show Approve / Reject buttons, the rest show their status, newest first, with
+  the itinerary rendered via feature 2 and the list of tabs via feature 1's labels. The sidebar badge already
+  counts `proposed` actions.
 
 ## 4. Speech-to-text module
 

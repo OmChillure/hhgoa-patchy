@@ -132,6 +132,17 @@ async function resolveActiveProvider(): Promise<ProviderStatus | null> {
   return firstReady ?? null
 }
 
+/**
+ * Gets the active AI ready before the question is asked (the ask box just opened), so the answer comes back
+ * sooner. `extraSystemPrompts` covers other kinds of questions, like guide steps.
+ */
+export async function warmUpForQuestion(extraSystemPrompts: string[] = []): Promise<void> {
+  const status = await resolveActiveProvider()
+  const provider = status ? getProvider(status.id) : undefined
+  if (!provider?.warmUp) return
+  for (const systemPrompt of [PATCHY_SYSTEM_PROMPT, ...extraSystemPrompts]) provider.warmUp(systemPrompt)
+}
+
 type RunTurnOptions = {
   question: string
   /** Defaults to the active provider. */

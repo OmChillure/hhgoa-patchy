@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
+import patchyLogo from '../assets/logo.png'
 import type { AccountState } from '../../../shared/account'
 import { BarWall } from './BarWall'
 
@@ -13,9 +14,7 @@ function Shell({ title, subtitle, children }: { title: string; subtitle: string;
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_55%)]" />
       <div className="relative w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <span className="relative mb-5 flex size-11 items-center justify-center rounded-full bg-gradient-to-br from-blue-400 to-blue-700 shadow-[0_0_28px_rgba(59,130,246,0.6)]">
-            <span className="absolute right-2.5 top-2.5 size-3 rounded-full bg-white" />
-          </span>
+          <img src={patchyLogo} alt="" className="mb-5 size-14 shrink-0 drop-shadow-[0_0_24px_rgba(124,58,237,0.7)]" />
           <h1 className="text-3xl font-light tracking-[-0.03em] text-white">{title}</h1>
           <p className="mt-2 text-sm leading-relaxed text-zinc-400">{subtitle}</p>
         </div>

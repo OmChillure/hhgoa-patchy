@@ -91,6 +91,8 @@ src/renderer/
   popup.html + src/popup/           the "Ask about my screen" box
 supabase/schema.sql     patchy_requests table + row level security (run once in the Supabase SQL editor)
 website/                landing page + sign up / sign in / account (Vite + React + Tailwind, dark theme)
+resources/icon.png, tray.png, src/renderer/src/assets/logo.png, website/public/logo.png, favicon.png
+                        the glowing violet ring logo (transparent PNGs made from the black-background original)
 ```
 
 ## The two windows
@@ -141,9 +143,16 @@ into. Patchy never reads, copies or sends the CLI's token files.** Detection use
 (`claude auth status --json`, `codex login status`); Grok has none, so only the existence of `~/.grok/auth.json` is
 checked (never opened). Ollama is out of scope.
 
-- **claude-cli** (tested, ~4-8s): `claude -p --input-format stream-json --output-format stream-json --verbose
-  --json-schema <schema> --system-prompt <prompt> --tools "" --no-session-persistence --permission-mode dontAsk`.
-  One user message on stdin with an image block (base64) + text. The `result` line has `structured_output`.
+- **claude-cli** (tested, ~5-6 s once warm): `claude -p --input-format stream-json --output-format stream-json --verbose
+  --json-schema <schema> --system-prompt <prompt> --model claude-sonnet-5-5 --effort high --tools ""
+  --no-session-persistence --permission-mode dontAsk`. One user message on stdin with an image block (base64) + text.
+  The `result` line has `structured_output`. Sonnet 5.5/high boxed the right field as precisely as Opus in our guide
+  tests; Haiku was slower and missed.
+- **Pre-started CLIs** (`run-cli.startCli`, `claude-cli.prepareCli`): Claude Code spends ~3 s starting (Node, login
+  check, settings) before it reads stdin, so Patchy starts it ahead of time: when the ask box opens (one for normal
+  answers, one for guide steps) and right after every answer (same system prompt, e.g. the next guide step). Each
+  process answers exactly one question (fresh context every time); unused ones stop after 10 minutes and on quit.
+  Measured on a guide step: 8.6 s cold -> 5.5 s pre-started.
 - **codex-cli:** `codex exec --skip-git-repo-check -s read-only -C <tmp> -i <screenshot> --output-schema <file>
   --output-last-message <file> -`, prompt on stdin (system prompt prepended: no flag for it). The schema must be
   strict-compatible: every property required, `additionalProperties: false`.

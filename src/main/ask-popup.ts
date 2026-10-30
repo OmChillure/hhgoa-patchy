@@ -2,6 +2,8 @@ import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { IPC_CHANNELS } from '../shared/patchy-api'
 import { isAllowedToAsk } from './account/account'
 import { logInfo } from './events'
+import { GUIDE_SYSTEM_PROMPT } from './guide'
+import { warmUpForQuestion } from './turn'
 import { forwardConsoleToLog, loadRendererPage, secureWebPreferences, showDashboard } from './windows'
 
 /**
@@ -47,6 +49,9 @@ export function showAskPopup(): void {
     showDashboard()
     return
   }
+
+  // The user is about to ask: start the AI now, while they type or speak.
+  void warmUpForQuestion([GUIDE_SYSTEM_PROMPT])
 
   if (!popupWindow) popupWindow = createPopupWindow()
 

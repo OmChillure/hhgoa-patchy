@@ -45,9 +45,7 @@ export function DashboardMock(): ReactElement {
       <div className="grid text-left md:grid-cols-[190px_1fr] lg:grid-cols-[190px_1fr_260px]">
         <aside className="hidden flex-col gap-0.5 border-r border-white/[0.07] p-3 md:flex">
           <div className="mb-4 flex items-center gap-2 px-2 pt-1">
-            <span className="relative flex size-6 items-center justify-center rounded-full bg-gradient-to-br from-blue-400 to-blue-700">
-              <span className="absolute right-1 top-1 size-1.5 rounded-full bg-white" />
-            </span>
+            <img src="/logo.png" alt="" className="size-7 shrink-0" />
             <span className="text-sm font-semibold text-white">Patchy</span>
           </div>
           {tabs.map((tab) => (

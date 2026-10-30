@@ -2,8 +2,75 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { PATCHY_REPLY_SCHEMA, parseReplyText, textOnlyReply, toPatchyReply, type PatchyReply } from '../reply-schema'
 import { findBinary } from './find-binary'
-import { outputTail, runCli } from './run-cli'
+import { outputTail, runCli, startCli, type StartedCli } from './run-cli'
 import type { DetectedProviderStatus, Provider, ProviderAskRequest } from './types'
+
+/**
+ * Sonnet 5.5 at high effort: as precise as Opus at pointing on screen in our tests, and quicker (2026-10-30:
+ * guide step on github.com/new boxed the right field either way).
+ */
+const CLAUDE_MODEL = 'claude-sonnet-5-5'
+const CLAUDE_EFFORT = 'high'
+
+/** A pre-started Claude Code waiting this long unused is stopped; the next question starts a fresh one. */
+const READY_CLI_IDLE_MS = 10 * 60 * 1000
+/** Normal answers and guide steps use different instructions, so at most one ready CLI for each. */
+const MAX_READY_CLIS = 2
+
+type ReadyCli = { binaryPath: string; cli: StartedCli; idleTimer: NodeJS.Timeout }
+
+/** Claude Code processes started ahead of time, by system prompt, each used for exactly one question. */
+const readyClis = new Map<string, ReadyCli>()
+
+function askArgs(systemPrompt: string): string[] {
+  return [
+    '-p',
+    '--input-format', 'stream-json',
+    '--output-format', 'stream-json',
+    '--verbose', // required by Claude Code for stream-json output in print mode
+    '--json-schema', JSON.stringify(PATCHY_REPLY_SCHEMA),
+    '--system-prompt', systemPrompt,
+    '--model', CLAUDE_MODEL,
+    '--effort', CLAUDE_EFFORT,
+    '--tools', '', // no tools: Patchy wants a reply, not an agent
+    '--no-session-persistence',
+    '--permission-mode', 'dontAsk'
+  ]
+}
+
+function discardReadyCli(systemPrompt: string): void {
+  const ready = readyClis.get(systemPrompt)
+  if (!ready) return
+  clearTimeout(ready.idleTimer)
+  ready.cli.kill()
+  readyClis.delete(systemPrompt)
+}
+
+/**
+ * Starts Claude Code for the next question now, so its few seconds of startup (Node, login check, settings)
+ * happen while the user is still typing or reading. Each question still gets a fresh process: no history,
+ * no slowdown from earlier screenshots.
+ */
+function prepareCli(binaryPath: string, systemPrompt: string): void {
+  const existing = readyClis.get(systemPrompt)
+  if (existing && existing.binaryPath === binaryPath && existing.cli.isRunning()) return
+  discardReadyCli(systemPrompt)
+  if (readyClis.size >= MAX_READY_CLIS) discardReadyCli(readyClis.keys().next().value as string)
+  const idleTimer = setTimeout(() => discardReadyCli(systemPrompt), READY_CLI_IDLE_MS)
+  readyClis.set(systemPrompt, { binaryPath, cli: startCli(binaryPath, askArgs(systemPrompt)), idleTimer })
+}
+
+/** The ready CLI for this prompt if there is a healthy one, otherwise a cold start. */
+function takeCli(binaryPath: string, systemPrompt: string): StartedCli {
+  const ready = readyClis.get(systemPrompt)
+  if (ready && ready.binaryPath === binaryPath && ready.cli.isRunning()) {
+    clearTimeout(ready.idleTimer)
+    readyClis.delete(systemPrompt)
+    return ready.cli
+  }
+  discardReadyCli(systemPrompt)
+  return startCli(binaryPath, askArgs(systemPrompt))
+}
 
 type ClaudeAuthStatus = {
   loggedIn?: boolean
@@ -79,22 +146,10 @@ export const claudeCliProvider: Provider = {
     const binaryPath = findBinary('claude', [])
     if (!binaryPath) throw new Error('Claude Code is not installed.')
 
-    const args = [
-      '-p',
-      '--input-format', 'stream-json',
-      '--output-format', 'stream-json',
-      '--verbose', // required by Claude Code for stream-json output in print mode
-      '--json-schema', JSON.stringify(PATCHY_REPLY_SCHEMA),
-      '--system-prompt', request.systemPrompt,
-      '--tools', '', // no tools: Patchy wants a reply, not an agent
-      '--no-session-persistence',
-      '--permission-mode', 'dontAsk'
-    ]
-
-    const run = await runCli(binaryPath, args, {
-      stdinText: await buildUserMessageLine(request),
-      timeoutMs: request.timeoutMs
-    })
+    const userMessage = await buildUserMessageLine(request)
+    const run = await takeCli(binaryPath, request.systemPrompt).finish(userMessage, request.timeoutMs)
+    // Ready for the next question with the same instructions (the next guide step, a follow-up).
+    prepareCli(binaryPath, request.systemPrompt)
     if (run.timedOut) throw new Error(`Claude Code took longer than ${Math.round(request.timeoutMs / 1000)}s.`)
 
     const result = findResultLine(run.stdout)
@@ -107,5 +162,14 @@ export const claudeCliProvider: Provider = {
     if (reply) return reply
     if (result.result?.trim()) return textOnlyReply(result.result)
     throw new Error('Claude Code replied with nothing.')
+  },
+
+  warmUp(systemPrompt: string): void {
+    const binaryPath = findBinary('claude', [])
+    if (binaryPath) prepareCli(binaryPath, systemPrompt)
+  },
+
+  coolDown(): void {
+    for (const systemPrompt of [...readyClis.keys()]) discardReadyCli(systemPrompt)
   }
 }

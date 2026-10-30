@@ -50,3 +50,8 @@ export async function detectProviders(forceRefresh = false): Promise<ProviderSta
 
   return detectionInProgress
 }
+
+/** Stops anything providers started ahead of time (pre-started CLIs), e.g. when Patchy quits. */
+export function coolDownProviders(): void {
+  for (const provider of allProviders) provider.coolDown?.()
+}

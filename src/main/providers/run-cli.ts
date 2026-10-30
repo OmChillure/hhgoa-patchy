@@ -29,56 +29,84 @@ export function cliWorkFolder(): string {
   return folder
 }
 
-export function runCli(binaryPath: string, args: string[], options: CliRunOptions): Promise<CliRunResult> {
-  return new Promise((resolve, reject) => {
-    const startedAt = Date.now()
+/** A CLI that has been started but not given its prompt yet (see `startCli`). */
+export type StartedCli = {
+  /** Sends the prompt on stdin, closes it and waits for the CLI to finish. The timeout starts now. */
+  finish: (stdinText: string, timeoutMs: number) => Promise<CliRunResult>
+  /** False once it has exited (crashed, killed, or finished). */
+  isRunning: () => boolean
+  kill: () => void
+}
 
-    const childEnvironment = { ...process.env }
-    // Inside VS Code this leaks into children and would make Electron-based CLIs act as plain Node.
-    delete childEnvironment.ELECTRON_RUN_AS_NODE
-    // Node-based CLIs (`#!/usr/bin/env node`) need their own folder on PATH to find `node`
-    // when Patchy was started from the app menu instead of a terminal.
-    childEnvironment.PATH = [dirname(binaryPath), childEnvironment.PATH ?? ''].join(delimiter)
+/**
+ * Starts a CLI without giving it its prompt yet. Node CLIs spend seconds starting up (loading, login check,
+ * settings) before they even read stdin, so starting one ahead of time takes that off the user's wait.
+ */
+export function startCli(binaryPath: string, args: string[], options: { cwd?: string } = {}): StartedCli {
+  const childEnvironment = { ...process.env }
+  // Inside VS Code this leaks into children and would make Electron-based CLIs act as plain Node.
+  delete childEnvironment.ELECTRON_RUN_AS_NODE
+  // Node-based CLIs (`#!/usr/bin/env node`) need their own folder on PATH to find `node`
+  // when Patchy was started from the app menu instead of a terminal.
+  childEnvironment.PATH = [dirname(binaryPath), childEnvironment.PATH ?? ''].join(delimiter)
 
-    const child = spawn(binaryPath, args, {
-      cwd: options.cwd ?? cliWorkFolder(),
-      env: childEnvironment,
-      // Windows can only run npm's .cmd shims through the shell.
-      shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(binaryPath),
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe']
-    })
+  const child = spawn(binaryPath, args, {
+    cwd: options.cwd ?? cliWorkFolder(),
+    env: childEnvironment,
+    // Windows can only run npm's .cmd shims through the shell.
+    shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(binaryPath),
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe']
+  })
 
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-
-    child.stdout.on('data', (chunk: Buffer) => {
-      if (stdout.length < MAX_CAPTURED_OUTPUT_CHARS) stdout += chunk.toString('utf8')
-    })
-    child.stderr.on('data', (chunk: Buffer) => {
-      if (stderr.length < MAX_CAPTURED_OUTPUT_CHARS) stderr += chunk.toString('utf8')
-    })
-
-    const timeoutTimer = setTimeout(() => {
-      timedOut = true
-      child.kill()
-    }, options.timeoutMs)
-
+  let stdout = ''
+  let stderr = ''
+  let hasExited = false
+  child.stdout.on('data', (chunk: Buffer) => {
+    if (stdout.length < MAX_CAPTURED_OUTPUT_CHARS) stdout += chunk.toString('utf8')
+  })
+  child.stderr.on('data', (chunk: Buffer) => {
+    if (stderr.length < MAX_CAPTURED_OUTPUT_CHARS) stderr += chunk.toString('utf8')
+  })
+  const exited = new Promise<number | null>((resolve, reject) => {
     child.on('error', (error) => {
-      clearTimeout(timeoutTimer)
+      hasExited = true
       reject(error)
     })
-
     child.on('close', (exitCode) => {
-      clearTimeout(timeoutTimer)
-      resolve({ stdout, stderr, exitCode, durationMs: Date.now() - startedAt, timedOut })
+      hasExited = true
+      resolve(exitCode)
     })
-
-    // Prompts go on stdin, not argv: Windows caps a command line at about 8k characters.
-    child.stdin.on('error', () => {}) // the CLI may exit before reading everything
-    child.stdin.end(options.stdinText ?? '')
   })
+  exited.catch(() => {}) // reported by finish(); a pre-started CLI that dies unused is simply replaced
+  child.stdin.on('error', () => {}) // the CLI may exit before reading everything
+
+  return {
+    isRunning: () => !hasExited,
+    kill: () => {
+      if (!hasExited) child.kill()
+    },
+    finish: async (stdinText, timeoutMs) => {
+      const startedAt = Date.now()
+      let timedOut = false
+      const timeoutTimer = setTimeout(() => {
+        timedOut = true
+        child.kill()
+      }, timeoutMs)
+      // Prompts go on stdin, not argv: Windows caps a command line at about 8k characters.
+      child.stdin.end(stdinText)
+      try {
+        const exitCode = await exited
+        return { stdout, stderr, exitCode, durationMs: Date.now() - startedAt, timedOut }
+      } finally {
+        clearTimeout(timeoutTimer)
+      }
+    }
+  }
+}
+
+export function runCli(binaryPath: string, args: string[], options: CliRunOptions): Promise<CliRunResult> {
+  return startCli(binaryPath, args, { cwd: options.cwd }).finish(options.stdinText ?? '', options.timeoutMs)
 }
 
 /** Last part of stderr/stdout for error messages and logs. */

@@ -32,4 +32,8 @@ export interface Provider {
   loginCommand: string
   detect(): Promise<DetectedProviderStatus>
   ask(request: ProviderAskRequest): Promise<PatchyReply>
+  /** Optional: get ready for a question with this system prompt (e.g. start the CLI early), so asking is faster. */
+  warmUp?(systemPrompt: string): void
+  /** Optional: stop anything `warmUp` started (on quit). */
+  coolDown?(): void
 }

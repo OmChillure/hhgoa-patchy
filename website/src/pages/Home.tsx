@@ -188,9 +188,7 @@ function AskAnything(): ReactElement {
             </span>
             <blockquote className="mt-6 text-lg leading-snug text-zinc-100">“{example.prompt}”</blockquote>
             <figcaption className="mt-8 flex items-center gap-3 border-t border-line pt-5">
-              <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-400 to-blue-700">
-                <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-white" />
-              </span>
+              <img src="/logo.png" alt="" className="size-8 shrink-0" />
               <span>
                 <span className="block text-sm text-white">{example.topic}</span>
                 <span className="block text-xs text-zinc-500">{example.result}</span>

@@ -41,7 +41,7 @@ const DONE_MARKER = /^\s*DONE:\s*/i
 /** Looks in a row that gave back the same step: the page keeps changing by itself (video, live chart), so stop watching. */
 const MAX_REPEATED_LOOKS = 2
 
-const GUIDE_SYSTEM_PROMPT = `You are Patchy in guide mode: you walk the user through a task on their own screen, one step at a time,
+export const GUIDE_SYSTEM_PROMPT = `You are Patchy in guide mode: you walk the user through a task on their own screen, one step at a time,
 like a friend pointing over their shoulder. You never click or type for them; they do each step, you point at it.
 
 Every message gives you the goal, the steps you already gave, and a screenshot of the screen right now.
