@@ -1,5 +1,5 @@
 import { app, globalShortcut } from 'electron'
-import { hideAskPopup, isAskPopupVisible, showAskPopup } from './ask-popup'
+import { isAskPopupVisible, sendHotkeyToAskPopup, showAskPopup } from './ask-popup'
 import { getBuddyUpdate, setBuddyState } from './buddy'
 import { logInfo, logWarn } from './events'
 import { stopLesson } from './lesson'
@@ -17,7 +17,7 @@ export const TALK_HOTKEY_LABEL = process.platform === 'darwin' ? '⌃Space' : 'C
 /** Start when idle; otherwise stop whatever is happening (ask box, thinking, speaking, drawing, approval card). */
 function startOrStop(): void {
   if (isAskPopupVisible()) {
-    hideAskPopup()
+    sendHotkeyToAskPopup() // listening: write down what was said; otherwise the box closes itself
     return
   }
 
@@ -30,7 +30,7 @@ function startOrStop(): void {
     return
   }
 
-  // Build step 4 turns this into "start listening"; until then it opens the ask box.
+  // Opens the ask box: type, or use its mic button.
   showAskPopup()
 }
 

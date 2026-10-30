@@ -13,6 +13,7 @@ import { openInTerminal } from './platform/terminal'
 import { detectProviders, getProvider } from './providers/registry'
 import { getSettings, updateSettings } from './settings'
 import { resetConversation, runTurn } from './turn'
+import { getVoiceStatus, transcribe } from './voice/speech-to-text'
 import { getPendingWorkflow, respondToWorkflow } from './workflow'
 
 const allowedLevels: PatchyEventLevel[] = ['debug', 'info', 'warn', 'error']
@@ -119,4 +120,13 @@ export function registerIpcHandlers(): void {
     startBrowserSignIn(mode === 'sign-up' ? 'sign-up' : 'sign-in')
   )
   ipcMain.handle(IPC_CHANNELS.cancelBrowserSignIn, () => cancelBrowserSignIn())
+
+  ipcMain.handle(IPC_CHANNELS.getVoiceStatus, () => getVoiceStatus())
+  ipcMain.handle(IPC_CHANNELS.transcribe, (_ipcEvent, wavAudio: unknown) => {
+    if (!(wavAudio instanceof ArrayBuffer) && !ArrayBuffer.isView(wavAudio)) {
+      return { ok: false, error: 'No audio was recorded.' }
+    }
+    const bytes = wavAudio instanceof ArrayBuffer ? wavAudio : wavAudio.buffer.slice(wavAudio.byteOffset, wavAudio.byteOffset + wavAudio.byteLength)
+    return transcribe(bytes as ArrayBuffer)
+  })
 }

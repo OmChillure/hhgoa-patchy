@@ -3,6 +3,7 @@ import type { ActionRunResult, ActionWorkflow } from './actions'
 import type { BuddyCursorPosition, BuddyUpdate } from './buddy'
 import type { PatchyEvent, PatchyEventLevel } from './events'
 import type { AskResult, PatchySettings, ProviderId, ProviderStatus, TerminalPurpose } from './providers'
+import type { TranscribeResult, VoiceStatus } from './voice'
 
 export const IPC_CHANNELS = {
   listEvents: 'events:list',
@@ -33,7 +34,10 @@ export const IPC_CHANNELS = {
   signOut: 'account:sign-out',
   openWebsite: 'account:open-website',
   startBrowserSignIn: 'account:browser-sign-in',
-  cancelBrowserSignIn: 'account:browser-sign-in-cancel'
+  cancelBrowserSignIn: 'account:browser-sign-in-cancel',
+  getVoiceStatus: 'voice:status',
+  transcribe: 'voice:transcribe',
+  askPopupHotkey: 'popup:hotkey'
 } as const
 
 /** Dashboard tabs main can switch to (e.g. to show a plan). */
@@ -102,4 +106,11 @@ export type PatchyApi = {
   /** Opens the website to sign in or sign up; Patchy signs in by itself when the website is done. */
   startBrowserSignIn: (mode: BrowserSignInMode) => Promise<void>
   cancelBrowserSignIn: () => Promise<void>
+
+  // Voice: speech-to-text runs in main (keys never reach renderers)
+  getVoiceStatus: () => Promise<VoiceStatus>
+  /** `wavAudio` is 16 kHz mono WAV (see renderer voice/to-wav.ts). */
+  transcribe: (wavAudio: ArrayBuffer) => Promise<TranscribeResult>
+  /** Ctrl+Space pressed while the ask box is open: send what was said, or close. */
+  onAskPopupHotkey: (listener: () => void) => () => void
 }

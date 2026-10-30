@@ -1,4 +1,5 @@
 import { BrowserWindow, screen, type Rectangle } from 'electron'
+import { IPC_CHANNELS } from '../shared/patchy-api'
 import { isAllowedToAsk } from './account/account'
 import { logInfo } from './events'
 import { forwardConsoleToLog, loadRendererPage, secureWebPreferences, showDashboard } from './windows'
@@ -71,6 +72,11 @@ export function isAskPopupVisible(): boolean {
 /** Where the ask layer actually sits (the window manager may keep it below the top bar). */
 export function getAskPopupBounds(): Rectangle | null {
   return popupWindow && !popupWindow.isDestroyed() ? popupWindow.getBounds() : null
+}
+
+/** Ctrl+Space while the ask box is open: the box decides (send what was said, or close). */
+export function sendHotkeyToAskPopup(): void {
+  if (popupWindow && !popupWindow.isDestroyed()) popupWindow.webContents.send(IPC_CHANNELS.askPopupHotkey)
 }
 
 export function hideAskPopup(): void {

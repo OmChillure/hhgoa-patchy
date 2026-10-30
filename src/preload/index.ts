@@ -47,7 +47,11 @@ const patchyApi: PatchyApi = {
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
   openWebsite: (path) => ipcRenderer.invoke(IPC_CHANNELS.openWebsite, path),
   startBrowserSignIn: (mode) => ipcRenderer.invoke(IPC_CHANNELS.startBrowserSignIn, mode),
-  cancelBrowserSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.cancelBrowserSignIn)
+  cancelBrowserSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.cancelBrowserSignIn),
+
+  getVoiceStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getVoiceStatus),
+  transcribe: (wavAudio) => ipcRenderer.invoke(IPC_CHANNELS.transcribe, wavAudio),
+  onAskPopupHotkey: (listener) => subscribe(IPC_CHANNELS.askPopupHotkey, listener)
 }
 
 contextBridge.exposeInMainWorld('patchy', patchyApi)
