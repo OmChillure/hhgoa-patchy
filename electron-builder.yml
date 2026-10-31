@@ -9,6 +9,8 @@ files:
 extraResources:
   - from: resources
     to: resources
+  - from: .env
+    to: .env
 win:
   target:
     - target: dir

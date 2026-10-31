@@ -32,7 +32,7 @@ if (isWaylandSession) app.commandLine.appendSwitch('enable-features', 'WebRTCPip
 
 // A second launch (e.g. from the app menu) just brings the running Patchy's dashboard forward.
 if (!app.requestSingleInstanceLock()) {
-  app.quit()
+  app.exit(0)
 } else {
   app.on('second-instance', (_event, argv) => {
     const link = findSchemeUrl(argv)

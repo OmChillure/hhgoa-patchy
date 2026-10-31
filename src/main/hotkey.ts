@@ -55,4 +55,12 @@ export function registerHotkeys(): void {
   }
 }
 
-app.on('will-quit', () => globalShortcut.unregisterAll())
+app.on('will-quit', () => {
+  if (app.isReady()) {
+    try {
+      globalShortcut.unregisterAll()
+    } catch {
+      // Ignore if shortcuts were not registered or already cleaned up
+    }
+  }
+})

@@ -1,12 +1,18 @@
 import type { ProviderId, ProviderStatus } from '../../shared/providers'
 import { logInfo } from '../events'
+import { anthropicApiProvider } from './anthropic-api'
 import { claudeCliProvider } from './claude-cli'
 import { codexCliProvider } from './codex-cli'
 import { grokCliProvider } from './grok-cli'
 import type { Provider } from './types'
 
 /** In order of preference when picking a default. */
-export const allProviders: Provider[] = [claudeCliProvider, codexCliProvider, grokCliProvider]
+export const allProviders: Provider[] = [
+  claudeCliProvider,
+  anthropicApiProvider,
+  codexCliProvider,
+  grokCliProvider
+]
 
 const DETECTION_CACHE_MS = 30_000
 
